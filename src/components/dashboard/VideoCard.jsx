@@ -112,6 +112,8 @@ export function VideoCard({
 
   return (
     <div
+      data-testid="video-card"
+      data-video-id={video.id}
       onClick={() => onClick?.(video)}
       className={cn(
         "group flex h-full min-h-0 cursor-pointer flex-col overflow-hidden rounded-2xl border border-r-4 border-slate-200 bg-white shadow-sm transition-all duration-300 hover:scale-[1.03] hover:shadow-lg dark:border-zinc-800 dark:bg-zinc-900/90 dark:shadow-2xl dark:hover:shadow-black/40",

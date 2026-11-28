@@ -6,7 +6,6 @@ import { saveSegments, hasSegments } from '@/lib/localSegmentStore';
 import {
   deleteTranscriptLocalCache,
   getTranscriptPersistenceDecision,
-  isTranscriptLocalStoragePersistenceError,
   readTranscriptLocalCache,
   TranscriptLocalStoragePersistenceError,
   writeTranscriptLocalCache,
@@ -15,6 +14,15 @@ import {
   APPLICATION_STORAGE_MODES,
   getApplicationStorageMode,
 } from '@/lib/persistence/storageMode';
+import {
+  classifyTranscriptHttpFailure,
+  createInFlightRegistry,
+  runTranscriptWaterfall,
+  runWithTimeout,
+  TRANSCRIPT_ERROR_CODES,
+  TRANSCRIPT_ERROR_LABELS,
+} from '@/lib/transcript/transcriptWaterfall';
+import { requestTranscriptFromExtension } from '@/lib/transcript/extensionBridge';
 
 const CACHE_TTL_MS = 24 * 60 * 60 * 1000;
 
@@ -268,79 +276,163 @@ export function clearTranscriptCache(videoId) {
   }
 }
 
-export async function fetchTranscriptPayload(videoId) {
-  if (!videoId) return null;
-  const storageDiagnostics = assertLocalStorageTranscriptBackend();
+// ─── Free transcript waterfall ───────────────────────────────────────────────
+// Order: local cache -> youtube-transcript -> yt-dlp -> browser extension -> manual paste.
+// Every stage is free. When all of them miss, the caller shows the manual-paste state;
+// nothing here ever falls back to a paid AI provider.
+const STAGE_TIMEOUTS_MS = Object.freeze({
+  'youtube-transcript': 50_000, // server budget is 45s (20s per attempt, at most 2 retries)
+  'yt-dlp': 70_000, // server kills the child process at 60s
+  extension: 15_000,
+});
+const DIAGNOSTICS_TIMEOUT_MS = 115_000; // both server stages in one request
 
+const transcriptInFlight = createInFlightRegistry();
+
+const NO_TRANSCRIPT_CODES = new Set([
+  TRANSCRIPT_ERROR_CODES.NO_CAPTIONS,
+  TRANSCRIPT_ERROR_CODES.DISABLED,
+  TRANSCRIPT_ERROR_CODES.VIDEO_UNAVAILABLE,
+  TRANSCRIPT_ERROR_CODES.TOOL_MISSING,
+]);
+
+async function fetchServerTranscriptStage(videoId, stage, signal) {
+  let res;
+  try {
+    res = await fetch(`/api/youtube-transcript?v=${encodeURIComponent(videoId)}&stage=${stage}`, { signal });
+  } catch (error) {
+    if (error?.name === 'AbortError') throw error;
+    return { status: 'error', code: TRANSCRIPT_ERROR_CODES.NETWORK, message: TRANSCRIPT_ERROR_LABELS.NETWORK };
+  }
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const failure = classifyTranscriptHttpFailure(res.status, data);
+    return { status: NO_TRANSCRIPT_CODES.has(failure.code) ? 'miss' : 'error', ...failure };
+  }
+  const parsed = parseTranscript(data);
+  const body = typeof data.body === 'string' ? data.body : '';
+  if (parsed.lines.length === 0 && body.length <= 20) {
+    return { status: 'miss', code: TRANSCRIPT_ERROR_CODES.NO_CAPTIONS, message: TRANSCRIPT_ERROR_LABELS.NO_CAPTIONS };
+  }
+  return {
+    status: 'ok',
+    payload: {
+      body,
+      lang: data.lang || null,
+      isGenerated: typeof data.isGenerated === 'boolean' ? data.isGenerated : null,
+      segments: parsed.lines,
+    },
+  };
+}
+
+function buildTranscriptStages() {
+  return [
+    {
+      id: 'cache',
+      run: async ({ videoId }) => {
+        const cached = readTranscriptLocalCache(videoId, { maxAgeMs: CACHE_TTL_MS });
+        if (!cached) return { status: 'miss' };
+        return {
+          status: 'ok',
+          payload: {
+            body: cached.body,
+            lang: cached.lang || null,
+            isGenerated: null,
+            segments: parseTranscript(cached).lines,
+            fetchedAt: cached.fetchedAt,
+          },
+        };
+      },
+    },
+    {
+      id: 'youtube-transcript',
+      timeoutMs: STAGE_TIMEOUTS_MS['youtube-transcript'],
+      run: ({ videoId, signal }) => fetchServerTranscriptStage(videoId, 'youtube-transcript', signal),
+    },
+    {
+      id: 'yt-dlp',
+      timeoutMs: STAGE_TIMEOUTS_MS['yt-dlp'],
+      run: ({ videoId, signal }) => fetchServerTranscriptStage(videoId, 'yt-dlp', signal),
+    },
+    {
+      id: 'extension',
+      timeoutMs: STAGE_TIMEOUTS_MS.extension,
+      run: async ({ videoId, signal }) => {
+        const outcome = await requestTranscriptFromExtension(videoId, { signal });
+        if (outcome.status !== 'ok') return outcome;
+        const segments = outcome.payload.segments.map(normalizeSegment).filter(Boolean);
+        if (segments.length === 0) return { status: 'miss', code: TRANSCRIPT_ERROR_CODES.NO_CAPTIONS };
+        return {
+          status: 'ok',
+          payload: { ...outcome.payload, segments, body: segments.map((segment) => segment.text).join(' ') },
+        };
+      },
+    },
+  ];
+}
+
+/**
+ * Run the free waterfall for one video.
+ * A second call for the same video while one is in flight returns the SAME promise (no duplicate request).
+ *
+ * @param {string} videoId
+ * @param {{ signal?: AbortSignal, onStage?: (event: { stage: string, status: string, code?: string }) => void }} [options]
+ * @returns {Promise<{ ok: true, source: string, payload: object, attempts: object[] } |
+ *   { ok: false, needsManual: boolean, aborted?: boolean, code: string, message: string, attempts: object[] }>}
+ */
+export async function fetchTranscriptWaterfall(videoId, { signal, onStage } = {}) {
+  if (!videoId) {
+    return { ok: false, needsManual: false, code: TRANSCRIPT_ERROR_CODES.UNKNOWN, message: 'חסר מזהה סרטון', attempts: [] };
+  }
+  const storageDiagnostics = assertLocalStorageTranscriptBackend();
   if (import.meta.env.DEV) {
     console.info('[transcript-storage] selected', storageDiagnostics);
   }
 
-  const cached = readTranscriptLocalCache(videoId, { maxAgeMs: CACHE_TTL_MS });
-  if (cached) {
-    const parsed = parseTranscript(cached);
+  return transcriptInFlight.run(videoId, async () => {
+    const result = await runTranscriptWaterfall({ videoId, stages: buildTranscriptStages(), signal, onStage });
     if (import.meta.env.DEV) {
-      console.info(`[transcript] found count=${parsed.lines.length} lang=${cached.lang || 'unknown'} source=cache`);
+      console.info(`[transcript] waterfall videoId=${videoId} ok=${result.ok} source=${result.source || 'none'} code=${result.code || 'none'}`);
     }
-    if (!hasSegments(videoId) && parsed.lines.length > 0) {
-      saveSegments(videoId, parsed.lines);
+    if (!result.ok) return result;
+
+    const { body, lang, isGenerated, segments } = result.payload;
+    if (result.source === 'cache') {
+      if (!hasSegments(videoId) && segments.length > 0) saveSegments(videoId, segments);
+      return {
+        ...result,
+        payload: {
+          body,
+          lang,
+          isGenerated,
+          segments,
+          fetchedAt: result.payload.fetchedAt,
+          source: 'cache',
+          persistence: { ok: true, storage: 'localStorage', status: 'existing-verified' },
+        },
+      };
     }
+
+    const fetchedAt = new Date().toISOString();
+    // A persistence failure is thrown on purpose: a transcript that was not saved is not reported as success.
+    const persistence = writeTranscriptLocalCache(videoId, { body, lang, segments, fetchedAt, source: result.source });
+    if (segments.length > 0) saveSegments(videoId, segments);
     return {
-      body: cached.body,
-      lang: cached.lang || null,
-      segments: parsed.lines,
-      fetchedAt: cached.fetchedAt,
-      persistence: {
-        ok: true,
-        storage: 'localStorage',
-        status: 'existing-verified',
-      },
+      ...result,
+      payload: { body, lang, isGenerated, segments, fetchedAt, source: result.source, persistence },
     };
-  }
+  });
+}
 
-  try {
-    const res = await fetch(`/api/youtube-transcript?v=${encodeURIComponent(videoId)}`);
-    const data = await res.json().catch(() => ({}));
-    console.log(`[transcript-payload] videoId=${videoId} httpStatus=${res.status} ok=${res.ok} error=${data.error || 'none'} lang=${data.lang || 'none'} bodyLen=${typeof data.body === 'string' ? data.body.length : 'N/A'}`);
-    if (!res.ok) {
-      if (import.meta.env.DEV) {
-        console.info(`[transcript] unavailable reason=${data.message || data.error || res.status}`);
-      }
-      return null;
-    }
-
-    const body = typeof data.body === 'string' ? data.body : null;
-    if (!body || body.length <= 20) {
-      if (import.meta.env.DEV) {
-        console.info('[transcript] unavailable reason=empty-body');
-      }
-      return null;
-    }
-
-    console.log(`[transcript-payload] bodyPreview=${body.slice(0, 120).replace(/\n/g,' ')}`);
-    const parsed = parseTranscript(data);
-    const payload = {
-      body,
-      lang: data.lang || null,
-      segments: parsed.lines,
-      fetchedAt: new Date().toISOString(),
-    };
-    const persistence = writeTranscriptLocalCache(videoId, payload);
-    console.log(`[transcript-payload] parsedLines=${parsed.lines.length} lang=${payload.lang || 'unknown'}`);
-    if (parsed.lines.length > 0) {
-      saveSegments(videoId, parsed.lines);
-    }
-    if (import.meta.env.DEV) {
-      console.info(`[transcript] found count=${parsed.lines.length} lang=${payload.lang || 'unknown'}`);
-    }
-    return { ...payload, persistence };
-  } catch (error) {
-    if (isTranscriptLocalStoragePersistenceError(error)) throw error;
-    if (import.meta.env.DEV) {
-      console.info('[transcript] unavailable reason=request-failed');
-    }
-    return null;
-  }
+/**
+ * Transcript payload via the free waterfall, or null when no free source has one.
+ * @param {string} videoId
+ * @param {{ signal?: AbortSignal, onStage?: Function }} [options]
+ */
+export async function fetchTranscriptPayload(videoId, options = {}) {
+  if (!videoId) return null;
+  const result = await fetchTranscriptWaterfall(videoId, options);
+  return result.ok ? result.payload : null;
 }
 
 /**
@@ -355,13 +447,16 @@ export async function fetchTranscript(videoId) {
   return payload?.body || null;
 }
 
-export async function fetchTranscriptDiagnostics(videoId) {
+export async function fetchTranscriptDiagnostics(videoId, { signal } = {}) {
   if (!videoId) return buildTranscriptFailure("Missing videoId");
   console.log("[transcript] videoId", videoId);
 
   try {
-    const res = await fetch(`/api/youtube-transcript?v=${encodeURIComponent(videoId)}&diagnostics=1`);
-    const data = await res.json().catch(() => ({}));
+    // Hard timeout + cancellation: a hanging proxy request can no longer block the analysis flow.
+    const { res, data } = await runWithTimeout(async (requestSignal) => {
+      const response = await fetch(`/api/youtube-transcript?v=${encodeURIComponent(videoId)}&diagnostics=1`, { signal: requestSignal });
+      return { res: response, data: await response.json().catch(() => ({})) };
+    }, { timeoutMs: DIAGNOSTICS_TIMEOUT_MS, signal });
     const diagnostics = data?.diagnostics || null;
 
     if (import.meta.env.DEV) {
@@ -390,15 +485,19 @@ export async function fetchTranscriptDiagnostics(videoId) {
       transcriptStatus: null,
       transcriptQuality: null,
     };
-  } catch {
-    const reason = "שגיאת רשת או proxy בבדיקת transcript";
+  } catch (error) {
+    const reason = error?.code === TRANSCRIPT_ERROR_CODES.TIMEOUT
+      ? "בדיקת התמלול חרגה ממגבלת הזמן"
+      : error?.code === TRANSCRIPT_ERROR_CODES.ABORTED
+        ? "בדיקת התמלול בוטלה"
+        : "שגיאת רשת או proxy בבדיקת transcript";
     console.error("[transcript] failed reason", reason);
     return buildTranscriptFailure(reason, null, "none");
   }
 }
 
-export async function getBestTranscript(videoId) {
-  const result = await fetchTranscriptDiagnostics(videoId);
+export async function getBestTranscript(videoId, options = {}) {
+  const result = await fetchTranscriptDiagnostics(videoId, options);
   if (!result.ok) return result;
 
   const validation = validateTranscriptUsable(result);

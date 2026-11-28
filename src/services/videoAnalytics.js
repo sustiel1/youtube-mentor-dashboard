@@ -19,6 +19,7 @@ import {
   normalizeTimedNarrativeArray,
   normalizeTimedNarrativeItem,
 } from '../ai/gemini/validators/timedNarrative.js';
+import { isPlaceholderText } from '../lib/summaryV2/schema.js';
 
 export function hasNonEmptyChapters(chapters) {
   return Array.isArray(chapters) && chapters.length > 0;
@@ -602,7 +603,8 @@ function normalizeStringArray(values) {
       }
       return cleanAtomicText(value);
     })
-    .filter(Boolean);
+    // A filler such as "לא צוין בתמלול" is not content: drop it so it can never render as an item.
+    .filter((text) => text && !isPlaceholderText(text));
 }
 
 function normalizeNarrativeArray(values) {
@@ -1090,7 +1092,7 @@ function buildBrainSummaryFromAtomicKnowledge({
 }) {
   const lines = [
     "## 🎯 Core Idea",
-    cleanAtomicText(mainLesson) || "לא צוין בתמלול",
+    isPlaceholderText(mainLesson) ? "" : cleanAtomicText(mainLesson),
     "",
     "## 🧠 Reusable Insights",
     ...(buildLegacyAtomicArray(keyInsights).map((item) => `- ${item}`)),
@@ -1202,7 +1204,8 @@ export function normalizeAnalysisChapters(chapters) {
       const keyPoints = normalizeStringArray(chapter?.keyPoints);
       const learnedConcepts = normalizeStringArray(chapter?.learnedConcepts);
       const examples = normalizeStringArray(chapter?.examples);
-      const practicalUse = String(chapter?.practicalUse || "").trim() || "לא צוין בתמלול";
+      const rawPracticalUse = String(chapter?.practicalUse || "").trim();
+      const practicalUse = isPlaceholderText(rawPracticalUse) ? "" : rawPracticalUse;
       // Support both numeric startSeconds and string timestamp (GEM format: "00:02:15")
       const startSeconds = parseTimestampStr(chapter?.startSeconds) ?? parseTimestampStr(chapter?.timestamp) ?? null;
       const endSeconds = Number.isFinite(chapter?.endSeconds) && chapter.endSeconds >= 0
@@ -1342,8 +1345,9 @@ export function normalizeAiAnalysisResult(result) {
       nested.shortSummary ||
       ""
     ).trim(),
-    mainLesson: resolvedMainLesson || "לא צוין בתמלול",
-    strategyOrMethod: resolvedStrategy || "לא צוין בתמלול",
+    // Empty stays empty: a placeholder here used to render as a highlighted "main lesson" card.
+    mainLesson: isPlaceholderText(resolvedMainLesson) ? "" : resolvedMainLesson,
+    strategyOrMethod: isPlaceholderText(resolvedStrategy) ? "" : resolvedStrategy,
     keyPoints: mergedKeyPoints,
     tags: normalizeStringArray(merged.tags || merged.aiTags || nested.tags || nested.aiTags || bkB.tags),
     rules: normalizeLearningArray(merged.rules || nested.rules || learning.rules || bkB.rules).length > 0

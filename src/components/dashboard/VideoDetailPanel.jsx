@@ -45,7 +45,12 @@ import {
   validateChaptersForSave,
   validateChapterTimelineCoverage,
 } from "@/services/videoAnalytics";
-import { fetchTranscript, fetchTranscriptPayload, getBestTranscript, parseTranscript, validateTranscriptUsable, clearTranscriptCache, getTranscriptStorageDiagnostics } from "@/services/youtubeTranscript";
+import { fetchTranscript, fetchTranscriptPayload, fetchTranscriptWaterfall, getBestTranscript, parseTranscript, validateTranscriptUsable, clearTranscriptCache, getTranscriptStorageDiagnostics } from "@/services/youtubeTranscript";
+import { TRANSCRIPT_STAGE_LABELS } from "@/lib/transcript/transcriptWaterfall";
+import { createAbortableLock, describeAbort } from "@/lib/abortableLock";
+import { buildSummaryV2Patch } from "@/lib/summaryV2/persist";
+import { isPlaceholderText } from "@/lib/summaryV2/schema";
+import { SummaryV2Section } from "@/components/summaryV2/SummaryV2Section";
 import { buildExternalVideoObject } from "@/services/youtubeOEmbed";
 import { clearSegments } from "@/lib/localSegmentStore";
 import { getTranscriptLookupVideoIds, getVideoTranscriptText, resolveTranscriptForChapters } from "@/lib/videoTranscriptUtils";
@@ -1048,6 +1053,9 @@ function buildAnalysisQualityExplanation({
 }
 
 const PROVIDER_LABELS = { claude: "Claude", gemini: "Gemini", "llama3.2": "llama3.2", gems: "GEMS JSON" };
+// Hard client ceiling for a paid AI request that had no timeout at all. Equal to the approved Claude
+// ceiling (ANTHROPIC_MESSAGE_MS = 600s), so no approved value is shortened; the user can cancel sooner.
+const AI_REQUEST_HARD_TIMEOUT_MS = 600_000;
 const MARKET_GEM_KEYS = new Set(["fundamental", "technical", "news", "macro"]);
 // Minimum confidencePct for trusting recommendTjsGemFromTranscript's transcript-only,
 // 4-key result (news/macro/dayTrading/appBuilder) over classifyVideoForGem's full
@@ -2303,6 +2311,16 @@ export function VideoDetailPanel({
   const [chapterTranscriptSource, setChapterTranscriptSource] = useState(null);
   const [isYoutubeChaptersFetch, setIsYoutubeChaptersFetch] = useState(false);
   const chapterEnrichmentInFlightRef = useRef(false);
+  // In-flight locks + cancellation for user-triggered AI calls and the transcript fetch:
+  // a double click cannot start a second request, and a hanging request is cut and can be cancelled.
+  const actionLocks = useMemo(() => ({
+    gemini: createAbortableLock(),
+    aiAnalysis: createAbortableLock(),
+    political: createAbortableLock(),
+    transcript: createAbortableLock(),
+  }), []);
+  useEffect(() => () => { Object.values(actionLocks).forEach((lock) => lock.cancel()); }, [actionLocks]);
+  const [transcriptFetchStage, setTranscriptFetchStage] = useState(null);
   const [isImportingDescChapters, setIsImportingDescChapters] = useState(false);
   const [hebrewTitlesMap, setHebrewTitlesMap] = useState(() => {
     try {
@@ -2312,6 +2330,15 @@ export function VideoDetailPanel({
   });
   const [isGeneratingHebrewTitles, setIsGeneratingHebrewTitles] = useState(false);
   const [hebrewTitlesError, setHebrewTitlesError] = useState(null);
+  // Reload per-video Hebrew titles whenever the active video changes (B10).
+  // Keyed on videoProp: `video` is declared further down, and a dependency array is evaluated
+  // during render — reading `video` here threw "Cannot access 'video' before initialization".
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem('hebrew_chapter_titles_' + (videoProp?.id || ''));
+      setHebrewTitlesMap(saved ? JSON.parse(saved) : {});
+    } catch { setHebrewTitlesMap({}); }
+  }, [videoProp?.id]);
   const [savedAnalysisMeta, setSavedAnalysisMeta] = useState(null);
   const [isSubtitleEditing, setIsSubtitleEditing] = useState(false);
   const [subtitleDraft, setSubtitleDraft] = useState("");
@@ -2686,7 +2713,7 @@ export function VideoDetailPanel({
 
   const selectableAtomicFields = useMemo(
     () => [
-      { key: 'mainLesson',      emoji: '🎯', label: 'רעיון מרכזי', items: video?.mainLesson ? [String(video.mainLesson)] : [] },
+      { key: 'mainLesson',      emoji: '🎯', label: 'רעיון מרכזי', items: video?.mainLesson && !isPlaceholderText(video.mainLesson) ? [String(video.mainLesson)] : [] },
       { key: 'brainHighlights', emoji: '🧠', label: 'תובנות בריין', items: selectableBrainHighlights },
       { key: 'keyInsights',     emoji: '⚡', label: 'תובנות',      items: Array.isArray(video?.keyInsights)     ? video.keyInsights.filter(Boolean).map(String)     : [] },
       { key: 'rules',           emoji: '✅', label: 'כללים',       items: Array.isArray(video?.rules)           ? video.rules.filter(Boolean).map(String)           : [] },
@@ -4416,11 +4443,15 @@ export function VideoDetailPanel({
       toast.error("אין תמלול זמין — ייבא תמלול מ-YouTube או הדבק ידנית כדי לנתח");
       return;
     }
+    // In-flight lock + hard timeout: this paid call had neither.
+    const lockHandle = actionLocks.political.begin({ timeoutMs: AI_REQUEST_HARD_TIMEOUT_MS });
+    if (!lockHandle) return;
     setIsPoliticalSummaryLoading(true);
     setPoliticalSummaryError(null);
     try {
       const res = await fetch('/api/political-summary', {
         method: 'POST',
+        signal: lockHandle.signal,
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           videoId: video?.youtubeId || video?.id,
@@ -4439,11 +4470,15 @@ export function VideoDetailPanel({
       }
       setPoliticalSummary(data);
       const key = `political_summary_${video?.id || video?.youtubeId}`;
-      localStorage.setItem(key, JSON.stringify(data));
+      try { localStorage.setItem(key, JSON.stringify(data)); } catch {}
       console.log(`[PoliticalSummary] saved for videoId=${_vid}`);
     } catch (err) {
-      setPoliticalSummaryError(err.message || 'שגיאה ביצירת הסיכום');
+      setPoliticalSummaryError(
+        describeAbort(lockHandle, { timedOut: 'יצירת הסיכום חרגה ממגבלת הזמן ובוטלה', cancelled: 'יצירת הסיכום בוטלה' })
+          || err.message || 'שגיאה ביצירת הסיכום',
+      );
     } finally {
+      actionLocks.political.end(lockHandle);
       setIsPoliticalSummaryLoading(false);
     }
   // fullTranscriptText is defined at line ~3011 (after this callback).
@@ -4565,7 +4600,8 @@ export function VideoDetailPanel({
         createdAt: now,
       },
     };
-    upsertKnowledgeItem(item);
+    const saved = upsertKnowledgeItem(item);
+    if (!saved) { toast.error(`שגיאה בשמירה — נסה שוב`); return; }
     setSavedPsSections(prev => ({ ...prev, [sectionKey]: true }));
     toast.success(`✅ ${sectionLabel} נשמר למוח`);
   }, [video]);
@@ -6725,13 +6761,16 @@ export function VideoDetailPanel({
     setIsGemsPasteOpen(false);
     setTimeout(() => {
       const ct = parsed.contentType;
+      // Map contentType to valid tab values (see UNIVERSAL_TABS in videoTabsConfig)
       if (ct === 'technical' || ct === 'market' || ct === 'learning') {
-        setActiveTab("definitions");
-        if (import.meta.env.DEV) console.debug('[Tabs] switched to definitions tab after technical GEM import');
+        setActiveTab("useful-knowledge");
+        if (import.meta.env.DEV) console.debug('[Tabs] switched to useful-knowledge after technical/market/learning GEM import');
+      } else if (ct === 'politics' || ct === 'political') {
+        setActiveTab("insights");
+        if (import.meta.env.DEV) console.debug('[Tabs] switched to insights after political GEM import');
       } else {
-        setActiveTab("political");
-        setActivePoliticalTab("brain-hi");
-        if (import.meta.env.DEV) console.debug('[Tabs] switched to political tab after GEM import');
+        setActiveTab("summary");
+        if (import.meta.env.DEV) console.debug('[Tabs] switched to summary after GEM import, contentType=', ct);
       }
     }, 50);
     finalizeGemsPasteAfterApply();
@@ -7467,8 +7506,7 @@ export function VideoDetailPanel({
         analysisError: null,
       });
       setGemRecommendationVisible(true);
-      toast.success("התמלול נשמר — מריץ ניתוח AI...");
-      await runAiAnalysis({ force: true, manualTranscriptOverride: text });
+      toast.success("התמלול נשמר ✓ — לחץ על ניתוח AI להמשיך");
     } finally {
       setIsSavingManualTranscript(false);
     }
@@ -7683,6 +7721,9 @@ export function VideoDetailPanel({
 
     const workingVideo = videoOverride ?? video;
     if (!workingVideo?.id) return;
+    // The state flags above update on the next render; the lock closes the same-tick double-click gap.
+    const lockHandle = actionLocks.aiAnalysis.begin();
+    if (!lockHandle) return;
 
     if (force) setIsReanalyzing(true);
     else setIsAnalyzing(true);
@@ -7754,7 +7795,7 @@ export function VideoDetailPanel({
           : null;
 
         if ((!transcriptPayload?.segments?.length || (transcriptRaw && transcriptRaw.length <= 40)) && ytId) {
-          transcriptPayload = await getBestTranscript(ytId);
+          transcriptPayload = await getBestTranscript(ytId, { signal: lockHandle.signal });
           transcriptRaw = transcriptPayload?.body || null;
         }
       }
@@ -7939,6 +7980,7 @@ export function VideoDetailPanel({
         transcriptStatus: effectiveTranscriptStatus,
         transcriptQuality: effectiveTranscriptQuality,
         analysisMode: "golden_reference",
+        signal: lockHandle.signal,
       });
       const result = ai.raw;
       setAnalysisStage("בונה פרקים וסיכום");
@@ -8110,6 +8152,7 @@ export function VideoDetailPanel({
       setAnalyzeError(message);
       toast.error(message);
     } finally {
+      actionLocks.aiAnalysis.end(lockHandle);
       setAnalysisStage(null);
       setIsAnalyzing(false);
       setIsReanalyzing(false);
@@ -8500,11 +8543,30 @@ export function VideoDetailPanel({
       return;
     }
     console.info('[transcript-storage] selected', storageDiagnostics);
+    // In-flight lock + cancellation: a second click while fetching does nothing; "בטל" aborts the request.
+    const lockHandle = actionLocks.transcript.begin();
+    if (!lockHandle) return;
     setIsFetchingYtApiTranscript(true);
     console.log("[transcript] fetching via proxy ytId=" + ytId);
     try {
-      // Uses GET /api/youtube-transcript?v=<ytId> — the correct endpoint
-      const payload = await fetchTranscriptPayload(ytId);
+      // Free waterfall only: cache -> youtube-transcript -> yt-dlp -> extension. No AI fallback.
+      const waterfall = await fetchTranscriptWaterfall(ytId, {
+        signal: lockHandle.signal,
+        onStage: (event) => { if (event.status === 'running') setTranscriptFetchStage(event.stage); },
+      });
+      if (waterfall.aborted) {
+        toast.info("משיכת התמלול בוטלה");
+        return;
+      }
+      if (!waterfall.ok) {
+        // The real reason (rate limit / captions disabled / timeout), not a generic "no transcript".
+        const reason = `${waterfall.message} — אפשר להדביק תמלול ידנית`;
+        console.log("[transcript] unavailable", waterfall.code, waterfall.attempts);
+        setAnalyzeError(reason);
+        toast.error(reason);
+        return;
+      }
+      const payload = waterfall.payload;
       console.log("[transcript-handler] payload=", {
         ok: payload !== null,
         bodyLen: typeof payload?.body === "string" ? payload.body.length : "N/A",
@@ -8584,6 +8646,8 @@ export function VideoDetailPanel({
       toast.error(reason);
       setAnalyzeError(reason);
     } finally {
+      actionLocks.transcript.end(lockHandle);
+      setTranscriptFetchStage(null);
       setIsFetchingYtApiTranscript(false);
     }
   };
@@ -8677,6 +8741,9 @@ export function VideoDetailPanel({
   };
 
   const handleGeminiContent = async () => {
+    // In-flight lock: while one paid Gemini request is running, another click does nothing.
+    const lockHandle = actionLocks.gemini.begin({ timeoutMs: AI_REQUEST_HARD_TIMEOUT_MS });
+    if (!lockHandle) return;
     const ytId = getVideoIdFromUrl(getWatchUrl(video));
     const ytUrl = ytId ? `https://www.youtube.com/watch?v=${ytId}` : null;
     console.log("[Gemini] analysis clicked", { videoId: video.id, mode: geminiAnalysisMode, hasUrl: Boolean(ytUrl) });
@@ -8711,6 +8778,7 @@ export function VideoDetailPanel({
       }
 
       const result = await fetchGeminiVideoContent({
+        signal: lockHandle.signal,
         videoId: video.id,
         title: video.title,
         channelName: mentorName || video.channelTitle || video.channelName || '',
@@ -8730,6 +8798,10 @@ export function VideoDetailPanel({
       const analysisSource = result?.analysisSource || 'unknown';
       setGeminiAnalysisSource(analysisSource);
       console.log("[Gemini] analysis done", { analysisSource, analysisMode: result?.analysisMode });
+      // Server signaled URL analysis was insufficient; prompt before the next paid call
+      if (result?.suggestTranscriptAnalysis) {
+        toast.info('תוצאה חלשה — בחר "ניתוח מתמלול" ולחץ ניתוח שוב לניתוח מעמיק (קריאה נוספת בתשלום)', { duration: 12000 });
+      }
 
       const normalized = validateAiAnalysisQuality(result);
       const rawChapters = Array.isArray(normalized.chapters) ? normalized.chapters : [];
@@ -8811,16 +8883,23 @@ export function VideoDetailPanel({
       toast.success("הניתוח נשמר בהצלחה ✓");
     } catch (error) {
       const code = error?.code;
-      const message =
+      const abortMessage = describeAbort(lockHandle, {
+        timedOut: "ניתוח Gemini חרג ממגבלת הזמן ובוטל",
+        cancelled: "ניתוח Gemini בוטל",
+      });
+      const message = abortMessage || (
         code === "GEMINI_API_KEY_MISSING" || code === "INVALID_KEY"
           ? "Gemini לא מוגדר — חסר או לא תקין API key"
           : code === "NO_TRANSCRIPT"
           ? "Gemini לא הצליח לנתח מה-URL ואין תמלול זמין לגיבוי"
-          : error?.message || "Gemini לא הצליח לנתח את הסרטון";
+          : error?.message || "Gemini לא הצליח לנתח את הסרטון"
+      );
       setGeminiStatus("failed");
       setGeminiMessage(message);
       console.error("[Gemini] analysis failed", message);
       toast.error(message);
+    } finally {
+      actionLocks.gemini.end(lockHandle);
     }
   };
   const chapterSourceBadge = (() => {
@@ -9995,7 +10074,7 @@ export function VideoDetailPanel({
                       sub: hasStoredTranscript ? 'זמין לפתיחה חוזרת' : 'תמלול אוטומטי',
                       cn: 'text-red-700 dark:text-red-300',
                       onClick: handleYtApiTranscript,
-                      disabled: isCheckingTranscript,
+                      disabled: isCheckingTranscript || isFetchingYtApiTranscript,
                       status: { ok: hasStoredTranscript, okLabel: 'קיים', failLabel: 'אין תמלול' },
                     },
                     {
@@ -10346,6 +10425,16 @@ export function VideoDetailPanel({
                     )}
                     {geminiStatus === 'loading' ? 'מנתח...' : 'התחל ניתוח'}
                   </button>
+                  {geminiStatus === 'loading' && (
+                    <button
+                      type="button"
+                      data-testid="gemini-analysis-cancel"
+                      onClick={() => actionLocks.gemini.cancel()}
+                      className="w-full h-8 inline-flex items-center justify-center rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-600 hover:bg-slate-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300"
+                    >
+                      בטל ניתוח
+                    </button>
+                  )}
                   {savedAnalysisMeta && (
                     <button
                       type="button"
@@ -10437,6 +10526,18 @@ export function VideoDetailPanel({
 
               {/* ── Summary tab ── */}
               <TabsContent value="summary" className="mt-0 min-h-[320px]" dir="rtl">
+                {/* ymd_summary_v2: scan card (bottom line · verdict · 3 actions) at the top of every summary,
+                    plus the free copy-prompt / paste-JSON flow. No AI request is sent from here. */}
+                <div className="mb-3">
+                  <SummaryV2Section
+                    video={effectiveVideo || video}
+                    videoId={rowTimestampYoutubeId}
+                    transcriptText={fullTranscriptText}
+                    durationSeconds={getVideoDurationSeconds(video)}
+                    onSaveSummary={(summary) => Boolean(persistAnalysisState(buildSummaryV2Patch(video, summary)))}
+                    onDomainOverride={(domain) => { persistAnalysisState({ summaryDomainOverride: domain }); }}
+                  />
+                </div>
                 <div className="rounded-xl border border-slate-200 bg-slate-50/80 dark:border-zinc-800 dark:bg-zinc-900 px-3 py-3 space-y-3 text-right">
                   {/* GEM RAW debug button */}
                   <div className="flex justify-end">
@@ -10969,7 +11070,8 @@ export function VideoDetailPanel({
                               <button
                                 type="button"
                                 onClick={() => { setActiveTab("ai-analysis"); handleGeminiContent(); }}
-                                className="inline-flex items-center gap-1.5 flex-row-reverse rounded-xl bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700 transition-all"
+                                disabled={geminiStatus === 'loading'}
+                                className="inline-flex items-center gap-1.5 flex-row-reverse rounded-xl bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700 transition-all disabled:opacity-50 disabled:cursor-not-allowed"
                               >
                                 🚀 הרץ ניתוח {effectiveBriefDisplayLabel || 'מבזק'}
                               </button>
@@ -11993,8 +12095,20 @@ export function VideoDetailPanel({
                             disabled={isFetchingYtApiTranscript}
                             className="w-full h-9 text-xs font-medium rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-700 hover:bg-emerald-100 disabled:opacity-60 transition-colors flex items-center justify-center gap-1.5 dark:bg-emerald-950/30 dark:border-emerald-800/50 dark:text-emerald-300"
                           >
-                            {isFetchingYtApiTranscript ? "מביא תמלול..." : "נסה תמלול YouTube"}
+                            {isFetchingYtApiTranscript
+                              ? `מביא תמלול${transcriptFetchStage ? `: ${TRANSCRIPT_STAGE_LABELS[transcriptFetchStage] || transcriptFetchStage}` : ""}...`
+                              : "נסה תמלול YouTube"}
                           </button>
+                          {isFetchingYtApiTranscript && (
+                            <button
+                              type="button"
+                              data-testid="transcript-fetch-cancel"
+                              onClick={() => actionLocks.transcript.cancel()}
+                              className="w-full h-8 text-xs font-medium rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 transition-colors dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300"
+                            >
+                              בטל משיכת תמלול
+                            </button>
+                          )}
                         </div>
                       </div>
                     )}
@@ -12111,7 +12225,7 @@ export function VideoDetailPanel({
                               </ul>
                             </div>
                           )}
-                          {video.mainLesson && (
+                          {video.mainLesson && !isPlaceholderText(video.mainLesson) && (
                             <div className="rounded-xl border border-indigo-200 bg-indigo-50 px-4 py-3 text-right dark:border-indigo-800/50 dark:bg-indigo-950/30">
                               <h4 className="text-xs font-bold text-indigo-800 dark:text-indigo-300 mb-1">🎯 לקח מרכזי</h4>
                               <p className="text-sm text-indigo-900 dark:text-indigo-200 leading-relaxed">{video.mainLesson}</p>
@@ -12283,7 +12397,7 @@ export function VideoDetailPanel({
               {/* ── Insights tab — keyInsights, brainHighlights, tradingPrinciples, mentalModels, keyPoints ── */}
               <TabsContent value="insights" className="mt-0 min-h-[320px]" dir="rtl">
                 {(() => {
-                  const mainLesson   = effectiveVideo?.mainLesson ? [effectiveVideo.mainLesson] : [];
+                  const mainLesson   = effectiveVideo?.mainLesson && !isPlaceholderText(effectiveVideo.mainLesson) ? [effectiveVideo.mainLesson] : [];
                   const insightsShaped = extractUniversalTabContent(effectiveVideo, 'insights', marketBriefData);
                   logUniversalTabExtractShape('insights', insightsShaped, marketBriefData);
                   const universalInsightSections = insightsShaped?.mode === 'sections' ? insightsShaped.sections : [];
@@ -12926,6 +13040,7 @@ export function VideoDetailPanel({
         <textarea
           className="w-full h-64 rounded-lg border border-slate-200 p-3 text-sm text-slate-800 resize-y font-mono leading-relaxed focus:outline-none focus:ring-2 focus:ring-indigo-300"
           placeholder="הדבק כאן תמלול מלא של הסרטון (עם או בלי timestamps)..."
+          data-testid="manual-transcript-input"
           value={manualTranscriptInput}
           onChange={(e) => setManualTranscriptInput(e.target.value)}
           dir="auto"
@@ -12944,13 +13059,14 @@ export function VideoDetailPanel({
             ביטול
           </button>
           <button
+            data-testid="manual-transcript-save"
             onClick={handleSaveManualTranscript}
             disabled={manualTranscriptInput.trim().length < 40 || isSavingManualTranscript}
             className="px-5 py-2 text-sm bg-indigo-600 text-white rounded-lg disabled:opacity-50 hover:bg-indigo-700 font-semibold flex items-center gap-2"
           >
             {isSavingManualTranscript
-              ? <><div className="h-3.5 w-3.5 border-2 border-white/50 border-t-white rounded-full animate-spin" />שומר ומנתח...</>
-              : <><Sparkles className="h-3.5 w-3.5" />שמור תמלול והרץ ניתוח AI</>
+              ? <><div className="h-3.5 w-3.5 border-2 border-white/50 border-t-white rounded-full animate-spin" />שומר...</>
+              : <><Sparkles className="h-3.5 w-3.5" />שמור תמלול</>
             }
           </button>
         </div>

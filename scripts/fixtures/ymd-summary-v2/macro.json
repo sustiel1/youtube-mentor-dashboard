@@ -1,0 +1,30 @@
+{
+  "schema": "ymd_summary_v2",
+  "domain": "macro",
+  "videoId": "mac00000001",
+  "lang": "he",
+  "scan": {
+    "bottomLine": "הפד צפוי להוריד ריבית בדצמבר; הדובר מעריך שהשוק כבר מתמחר זאת במלואו.",
+    "verdict": "watch",
+    "verdictReason": "ההחלטה תלויה בנתון האינפלציה הקרוב.",
+    "confidence": 3,
+    "top3": [
+      { "text": "סמן ביומן את פרסום ה-CPI", "t": 360, "quote": "נתון האינפלציה הוא מה שיכריע" },
+      { "text": "בדוק חשיפה לאג״ח ארוכות", "t": 420 }
+    ],
+    "whoFor": "משקיעים לטווח בינוני"
+  },
+  "domainBlock": {
+    "thesis": "הורדת ריבית מתומחרת — הסיכון הוא הפתעה ניצית.",
+    "regime": { "value": "Mixed", "why": "שוק המניות חזק אך התשואות עולות" },
+    "drivers": [{ "driver": "אינפלציה", "direction": "יורדת", "evidence": "CPI ירד שלושה חודשים ברצף", "t": 240 }],
+    "indicators": [
+      { "metric": "CPI", "value": "3.1%", "expectation": "3.0%", "implication": "מעט מעל הצפי", "t": 360 },
+      { "metric": "אבטלה", "value": "לא צוין בתמלול", "expectation": "לא צוין בתמלול", "implication": "לא צוין בתמלול" }
+    ],
+    "calendar": [{ "eventUtc": "2026-12-10T19:00:00Z", "event": "החלטת ריבית של הפד", "whyItMatters": "קובעת את כיוון התשואות" }],
+    "assetImpact": [{ "asset": "אג״ח", "direction": "חיובי", "horizon": "חודשים" }],
+    "scenarios": [{ "if": "ה-CPI יפתיע כלפי מעלה", "then": "הורדת הריבית תידחה", "probabilityWord": "אפשרי" }]
+  },
+  "notCovered": []
+}

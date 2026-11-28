@@ -38,7 +38,10 @@ export async function analyzeVideoWithAI({
       const result = await base44.functions.AnalyzeVideo({ videoId, transcript, force, analysisMode, transcriptStatus, transcriptQuality });
       const normalized = normalizeAiAnalysisResult(result);
       if (normalized.shortSummary && normalized.chapters.length > 0) return result;
-      console.warn('[AI] AnalyzeVideo returned incomplete analysis — falling back to dev proxy');
+      // Incomplete result — return as-is; do NOT silently fall through to the paid dev proxy.
+      // The caller decides whether to prompt the user for a manual retry.
+      console.warn('[AI] AnalyzeVideo returned incomplete analysis — returning partial result');
+      return result;
     } catch (e) {
       console.warn('[AI] AnalyzeVideo unavailable — falling back to dev proxy', e.message);
     }

@@ -2,7 +2,7 @@ import base44 from "@base44/vite-plugin"
 import react from '@vitejs/plugin-react'
 import { defineConfig, loadEnv } from 'vite'
 import path from 'path'
-import { YoutubeTranscript } from 'youtube-transcript'
+import { createTranscriptRequestHandler } from './server/transcriptLadder.js'
 import {
   DEFAULT_OBSIDIAN_VAULT_NAME,
   DEFAULT_OBSIDIAN_VAULT_PATH,
@@ -292,60 +292,9 @@ function makeYoutubeTranscriptPlugin() {
   return {
     name: 'youtube-transcript-proxy',
     configureServer(server) {
-      server.middlewares.use('/api/youtube-transcript', async (req, res) => {
-        const urlObj = new URL(req.url, 'http://localhost');
-        const v = urlObj.searchParams.get('v');
-        if (!v) {
-          res.writeHead(400, { 'Content-Type': 'application/json' });
-          res.end(JSON.stringify({ error: 'MISSING_V', message: 'v query param required' }));
-          return;
-        }
-
-        const langs = ['iw', 'he', 'en'];
-        console.log(`[transcript-proxy] videoId=${v} provider=youtube-transcript trying langs=${langs.join(',')}`);
-
-        let segments = null;
-        let selectedLang = null;
-
-        for (const lang of langs) {
-          try {
-            const raw = await YoutubeTranscript.fetchTranscript(v, { lang });
-            if (Array.isArray(raw) && raw.length > 0) {
-              // offset/duration are in milliseconds — convert to seconds
-              segments = raw.map(s => ({
-                text: String(s.text || '').trim(),
-                start: Number(s.offset ?? s.start ?? 0) / 1000,
-                duration: Number(s.duration ?? 0) / 1000,
-                startSeconds: Number(s.offset ?? s.start ?? 0) / 1000,
-                durationSeconds: Number(s.duration ?? 0) / 1000,
-              })).filter(s => s.text);
-              selectedLang = lang;
-              break;
-            }
-          } catch (err) {
-            console.log(`[transcript-proxy] lang=${lang} unavailable: ${err.message?.slice(0, 80)}`);
-          }
-        }
-
-        if (!segments || segments.length === 0) {
-          console.log(`[transcript-proxy] ALL_LANGS_FAILED videoId=${v}`);
-          res.writeHead(404, { 'Content-Type': 'application/json' });
-          res.end(JSON.stringify({ error: 'NO_TRANSCRIPT', message: 'No captions available' }));
-          return;
-        }
-
-        const body = segments.map(s => s.text).join(' ');
-        console.log(`[transcript-proxy] SUCCESS videoId=${v} lang=${selectedLang} segments=${segments.length} bodyLen=${body.length}`);
-
-        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
-        res.end(JSON.stringify({
-          ok: true,
-          body,
-          segments,
-          lang: selectedLang,
-          fetchedAt: new Date().toISOString(),
-        }));
-      });
+      // Free ladder only: youtube-transcript (20s hard timeout) -> yt-dlp (60s). No AI fallback.
+      // Optional ?stage=youtube-transcript|yt-dlp runs a single stage (the client waterfall uses it).
+      server.middlewares.use('/api/youtube-transcript', createTranscriptRequestHandler());
     },
   };
 }
@@ -468,6 +417,11 @@ function makeGeminiVideoContentPlugin(env) {
           return;
         }
 
+        // Client gone (cancel button, navigation, client timeout) -> abort the paid Gemini call
+        // instead of finishing it for nobody; it also stops Stage 2 from starting.
+        const clientGone = new AbortController();
+        res.on('close', () => { if (!res.writableEnded) clientGone.abort(); });
+
         let body;
         try {
           body = await new Promise((resolve, reject) => {
@@ -517,7 +471,7 @@ function makeGeminiVideoContentPlugin(env) {
               const urlResult = await model.generateContent([
                 { fileData: { mimeType: 'video/mp4', fileUri: ytUrl } },
                 { text: prompt },
-              ]);
+              ], { signal: clientGone.signal });
               const raw = urlResult.response.text().trim();
               const cleaned = sanitizeJsonGershayim(
                 raw.replace(/^```json?\n?/i, '').replace(/\n?```$/, '').trim()
@@ -535,8 +489,16 @@ function makeGeminiVideoContentPlugin(env) {
                 res.end(JSON.stringify({ ...gatedUrlResult, analysisSource: 'youtube_url', analysisMode: 'fast', lowConfidence: !sufficient }));
                 return;
               }
+              // Smart mode: insufficient URL result — return it and let the client
+              // prompt the user before spending a second paid call on the transcript.
+              // Only 'transcript_only' or 'smart_full' auto-proceeds to Stage 2.
+              if (analysisMode === 'smart') {
+                res.writeHead(200, { 'Content-Type': 'application/json' });
+                res.end(JSON.stringify({ ...gatedUrlResult, analysisSource: 'youtube_url', analysisMode: 'fast', lowConfidence: true, suggestTranscriptAnalysis: true }));
+                return;
+              }
               urlAnalysisResult = gatedUrlResult;
-              console.log('[gemini-video-content] URL result insufficient — falling back to transcript');
+              console.log('[gemini-video-content] URL result insufficient — falling back to transcript (smart_full mode)');
             } catch (err) {
               urlAnalysisError = String(err?.message || err);
               console.log(`[gemini-video-content] URL analysis failed: ${urlAnalysisError.slice(0, 100)}`);
@@ -572,7 +534,8 @@ function makeGeminiVideoContentPlugin(env) {
           const txPrompt = [prompt, chapterHintsText ? `\nרמזי פרקים:\n${chapterHintsText}` : null, '\nTranscript:', txText].filter(Boolean).join('\n');
 
           const model = genAI.getGenerativeModel({ model: 'gemini-2.0-flash' });
-          const txResult = await model.generateContent(txPrompt);
+          if (clientGone.signal.aborted) return; // the client left during Stage 1 — no second paid call
+          const txResult = await model.generateContent(txPrompt, { signal: clientGone.signal });
           const raw = txResult.response.text().trim();
           const cleaned = sanitizeJsonGershayim(
             raw.replace(/^```json?\n?/i, '').replace(/\n?```$/, '').trim()

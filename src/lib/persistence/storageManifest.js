@@ -98,6 +98,8 @@ export const LOCAL_STORAGE_DYNAMIC_PREFIXES = Object.freeze([
   'gem-summary-',
   'hebrew_chapter_titles_',
   'gemUrl.topic_',
+  'yt_mentor_row_timestamps_v1::',
+  'yt_mentor_manual_row_timestamps_v1::',
 ]);
 
 const VIDEO_KEYS = new Set([

@@ -20,6 +20,7 @@ import {
 import { isBase44Enabled } from "@/config/base44Flags";
 import { useCreateTopic } from "@/hooks/useTopics";
 import {
+  findArchivedDeletedVideo,
   getDeletedVideoRestoreInfo,
   getLocalVideos,
   isVideoDeleted,
@@ -257,11 +258,8 @@ export function ExternalVideoModal({ open, onClose, onVideoAdded, mentors = [], 
 
     try {
       const targetUrl = restoreInfo.url || url.trim();
-      const archived = purgeDeletedVideoRecord({ ytId: videoId, url: targetUrl });
-      clearVideoGeneratedCaches(
-        archived || { id: `ext_${videoId}`, url: targetUrl, videoId, youtubeId: videoId }
-      );
 
+      // Network call first — destructive ops only run after a successful save (B6, B7)
       const { topicIds, mentorId } = await buildAddOptions();
       const fresh = await buildExternalVideoObject(videoId, {
         titleOverride: optionalTitle,
@@ -270,12 +268,19 @@ export function ExternalVideoModal({ open, onClose, onVideoAdded, mentors = [], 
         source: "manual",
       });
 
+      const archived = findArchivedDeletedVideo(videoId, targetUrl);
       const finalRecord = deleteManualContentToo ? fresh : withPreservedManualContent(fresh, archived);
 
       const added = saveLocalVideo(finalRecord);
       if (!added) {
         throw new Error("לא ניתן להתחיל ניתוח חדש — נסה שוב");
       }
+
+      // Save succeeded — now safe to destroy the old archive and caches
+      purgeDeletedVideoRecord({ ytId: videoId, url: targetUrl });
+      clearVideoGeneratedCaches(
+        archived || { id: `ext_${videoId}`, url: targetUrl, videoId, youtubeId: videoId }
+      );
 
       queryClient.invalidateQueries({ queryKey: ["videos"] });
       queryClient.invalidateQueries({ queryKey: ["topics"] });

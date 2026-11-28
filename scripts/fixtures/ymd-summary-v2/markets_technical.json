@@ -1,0 +1,49 @@
+{
+  "schema": "ymd_summary_v2",
+  "domain": "markets_technical",
+  "videoId": "mkt00000001",
+  "lang": "he",
+  "scan": {
+    "bottomLine": "NVDA נסחרת מתחת להתנגדות 135 — כניסה רק אחרי סגירה יומית מעליה, עם סטופ ב-128.",
+    "verdict": "act",
+    "verdictReason": "יש סטאפ מוגדר עם כניסה, סטופ ויעד.",
+    "confidence": 4,
+    "top3": [
+      { "text": "הגדר התראת מחיר ב-NVDA על 135", "t": "12:34", "quote": "רק סגירה יומית מעל 135 מאשרת את הפריצה" },
+      { "text": "קבע סטופ ב-128 לפני הכניסה", "t": 800, "quote": "הסטופ שלי יושב ב-128" },
+      { "text": "בדוק את ה-RSI לפני הוספה לפוזיציה", "t": 99999 },
+      { "text": "פעולה רביעית שלא אמורה להופיע", "t": 30 }
+    ],
+    "whoFor": "סוחרי סווינג במניות טכנולוגיה",
+    "timeSensitivity": { "kind": "dated", "validUntilUtc": "2026-12-05T21:00:00Z" }
+  },
+  "domainBlock": {
+    "regime": { "value": "Risk-On", "why": "המדדים מעל הממוצעים הנעים" },
+    "tickers": [
+      { "symbol": "NVDA", "bias": "bullish", "timeframe": "swing", "t": 754 },
+      { "symbol": "לא צוין בתמלול", "bias": "לא צוין בתמלול" }
+    ],
+    "levels": [
+      { "symbol": "NVDA", "type": "resistance", "price": 135, "condition": "סגירה מעל", "t": 754 },
+      { "symbol": "NVDA", "type": "stop", "price": 128, "condition": "לא צוין בתמלול", "t": 800 }
+    ],
+    "setups": [
+      { "symbol": "NVDA", "pattern": "פריצת התנגדות", "entry": 135.5, "stop": 128, "target": 148, "invalidation": "סגירה מתחת ל-128", "rr": 1.7, "t": 760 }
+    ],
+    "indicators": [{ "name": "RSI", "reading": "62", "implication": "יש מקום לעלייה לפני קניית יתר" }],
+    "bullCase": [{ "text": "הכנסות מרכזי הנתונים ממשיכות לצמוח", "t": 300 }],
+    "bearCase": [{ "text": "לא צוין בתמלול" }],
+    "riskNotes": [],
+    "validUntilUtc": "2026-12-05T21:00:00Z"
+  },
+  "chapters": [
+    { "title": "מצב השוק הכללי", "t": 0, "gist": "המדדים במגמה עולה" },
+    { "title": "", "t": 100 }
+  ],
+  "ruleCandidates": [
+    { "kind": "rule", "if": "המחיר נסגר מעל ההתנגדות", "then": "להיכנס ביום המסחר הבא", "t": 754, "quote": "רק סגירה יומית מעל 135 מאשרת את הפריצה" },
+    { "kind": "unknown-kind", "if": "N/A", "then": "לא זמין" }
+  ],
+  "quotes": [{ "text": "הסטופ שלי יושב ב-128", "t": 800 }],
+  "notCovered": ["מה קורה אם הדוחות מאכזבים", "לא צוין בתמלול"]
+}

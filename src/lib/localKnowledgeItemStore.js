@@ -47,8 +47,10 @@ function readAll() {
 function writeAll(items) {
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(items));
+    return true;
   } catch (e) {
     console.warn("[localKnowledgeItemStore] write failed:", e?.message || e);
+    return false;
   }
 }
 
@@ -97,7 +99,8 @@ export function upsertKnowledgeItem(item) {
   const next = [...all];
   if (idx === -1) next.unshift(normalizedItem);
   else next[idx] = normalizedItem;
-  writeAll(next);
+  const ok = writeAll(next);
+  if (!ok) return null;
   // Notify same-tab listeners (e.g. TopicKnowledgePage) that items changed
   try { window.dispatchEvent(new CustomEvent("knowledge-items-updated")); } catch { /* non-browser env */ }
   return normalizedItem;

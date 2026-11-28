@@ -1,0 +1,22 @@
+[
+  { "title": "ניתוח טכני שבועי: S&P 500 מול רמת ההתנגדות 6,000", "domain": "markets_technical" },
+  { "title": "NVDA breakout setup — entry, stop loss and target", "domain": "markets_technical" },
+  { "title": "מבזק בוקר 21.8.26 — פתיחת שוק", "domain": "markets_technical" },
+  { "title": "Tesla Q3 earnings: revenue, margins and valuation", "domain": "markets_technical" },
+  { "title": "תמיכה והתנגדות בביטקוין — איפה נקודת הכניסה", "domain": "markets_technical" },
+  { "title": "Top 5 swing trading chart patterns", "domain": "markets_technical" },
+  { "title": "דוחות כספיים של אפל — מכפיל רווח ותזת השקעה", "domain": "markets_technical" },
+  { "title": "AI stocks rally: NVDA earnings beat expectations", "domain": "markets_technical" },
+  { "title": "החלטת הריבית של הפד: מה זה אומר על האינפלציה", "domain": "macro" },
+  { "title": "Is a recession coming? GDP, jobs report and the yield curve", "domain": "macro" },
+  { "title": "מאקרו שבועי: בנק ישראל, תשואות האג\"ח והגירעון", "domain": "macro" },
+  { "title": "FOMC preview — will Powell signal a rate cut?", "domain": "macro" },
+  { "title": "מדד המחירים לצרכן הפתיע: לאן הולכת הריבית", "domain": "macro" },
+  { "title": "Build an AI agent with Claude Code and MCP — full tutorial", "domain": "ai_dev" },
+  { "title": "איך לבנות אפליקציה עם בינה מלאכותית בלי לכתוב קוד", "domain": "ai_dev" },
+  { "title": "RAG from scratch in Python with LangChain", "domain": "ai_dev" },
+  { "title": "פרומפטים מתקדמים ל-ChatGPT: סוכנים ואוטומציה עם n8n", "domain": "ai_dev" },
+  { "title": "Cursor vs Copilot: which coding assistant is better for React developers", "domain": "ai_dev" },
+  { "title": "איך לבנות הרגלים שמחזיקים לאורך זמן", "domain": "general" },
+  { "title": "The science of sleep and productivity", "domain": "general" }
+]

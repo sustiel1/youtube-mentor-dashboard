@@ -1,0 +1,33 @@
+{
+  "schema": "ymd_summary_v2",
+  "domain": "ai_dev",
+  "videoId": "aid00000001",
+  "lang": "he",
+  "scan": {
+    "bottomLine": "אפשר לחבר שרת MCP מקומי ל-Claude Code בשלוש פקודות ולתת לסוכן גישה לקבצי הפרויקט.",
+    "verdict": "learn",
+    "confidence": 5,
+    "top3": [
+      { "text": "התקן את שרת ה-MCP בפרויקט ניסיוני", "t": 120, "quote": "מתקינים את השרת בפקודה אחת" },
+      { "text": "הגדר הרשאות קריאה בלבד לפני חיבור הסוכן", "t": 300 },
+      { "text": "הרץ את הסוכן על משימה קטנה לבדיקה" }
+    ],
+    "whoFor": "מפתחים שעובדים עם סוכני קוד"
+  },
+  "domainBlock": {
+    "problem": "הסוכן לא מכיר את קבצי הפרויקט בלי חיבור לכלים.",
+    "stack": [
+      { "tool": "Claude Code", "version": "2.1", "role": "הסוכן" },
+      { "tool": "MCP", "version": "N/A", "role": "פרוטוקול החיבור לכלים" }
+    ],
+    "steps": [
+      { "order": 1, "action": "התקנת השרת", "command": "npm install -g example-mcp-server", "t": 120 },
+      { "order": 2, "action": "רישום השרת בהגדרות", "command": "לא צוין בתמלול", "t": 200 }
+    ],
+    "codeSnippets": [{ "lang": "json", "code": "{ \"mcpServers\": { \"files\": { \"command\": \"example-mcp-server\" } } }", "purpose": "קובץ ההגדרות", "t": 210 }],
+    "principles": [{ "if": "הסוכן מקבל גישת כתיבה", "then": "לעבוד בענף נפרד" }],
+    "pitfalls": [{ "mistake": "מתן הרשאות רחבות מדי", "fix": "להתחיל בקריאה בלבד", "t": 480 }],
+    "applyToMyApps": [{ "idea": "חיבור מאגר הידע לסוכן", "targetProject": "לא צוין בתמלול" }],
+    "freshness": { "publishedAt": "2026-11-01", "maybeOutdated": true, "why": "גרסאות הכלים מתחלפות מהר" }
+  }
+}

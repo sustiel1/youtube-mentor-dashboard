@@ -1,4 +1,5 @@
 import { VIDEO_ANALYSIS_HEADINGS } from './workspaceHeadingRegistry.js';
+import { isPlaceholderText } from '../lib/summaryV2/schema.js';
 
 /**
  * Dynamic tab configuration per video type.
@@ -209,7 +210,8 @@ function pickNested(obj, path) {
 function pickStringAsArray(obj, ...keys) {
   for (const key of keys) {
     const val = obj?.[key];
-    if (typeof val === 'string' && val.trim()) return [val.trim()];
+    // Records saved before the fix may still hold a filler ("לא צוין בתמלול") — never show it as an item.
+    if (typeof val === 'string' && val.trim() && !isPlaceholderText(val)) return [val.trim()];
   }
   return [];
 }

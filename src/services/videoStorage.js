@@ -15,6 +15,7 @@ import { analyzeVideo, ensureChaptersHaveNavigation, hasNonEmptyChapters } from 
 import { extractTimestampsFromDescription } from './youtubeMetadata';
 
 const STORAGE_KEY = "yt_mentor_videos_v2";
+const CORRUPT_BACKUP_KEY = "yt_mentor_videos_v2_corrupt_backup_v1";
 const CLEARED_MARK_KEY = "yt_mentor_videos_cleared_v1";
 const DELETED_IDS_KEY = "yt_mentor_deleted_video_ids_v1";
 const DELETED_ARCHIVE_KEY = "yt_mentor_deleted_videos_archive_v1";
@@ -27,9 +28,16 @@ const LEGACY_VIDEO_KEYS = [
 ];
 const TRANSCRIPT_CACHE_KEY = "yt_mentor_transcript_cache_v1";
 let lastVideoStorageWriteError = null;
+// When true: the raw localStorage blob failed JSON.parse → all writes are blocked
+// to prevent overwriting the corrupt-but-recoverable blob with an empty array.
+let _rawStorageCorrupted = false;
 
 export function getLastVideoStorageWriteError() {
   return lastVideoStorageWriteError ? { ...lastVideoStorageWriteError } : null;
+}
+
+export function isVideoStorageCorrupted() {
+  return _rawStorageCorrupted;
 }
 const YT_CHAPTER_CACHE_KEY = "yt_mentor_youtube_chapter_cache_v1";
 
@@ -39,11 +47,29 @@ function extractVideoId(url) {
 
 // Raw read: JSON.parse only — no cleanup, no migrations.
 // Used internally by write operations that don't need the full pipeline.
+// Distinguishes between three states:
+//   null key  → library is truly empty; writes are allowed
+//   valid JSON → returns parsed array; writes are allowed
+//   bad JSON   → library is corrupt; saves a backup, sets _rawStorageCorrupted=true,
+//                and blocks all subsequent saveVideos calls so the corrupt blob is
+//                not overwritten with [].
 function loadVideosRaw() {
+  let raw = null;
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    return raw ? JSON.parse(raw) : [];
+    raw = localStorage.getItem(STORAGE_KEY);
+    if (raw === null) {
+      _rawStorageCorrupted = false;
+      return [];
+    }
+    const parsed = JSON.parse(raw);
+    _rawStorageCorrupted = false;
+    return Array.isArray(parsed) ? parsed : [];
   } catch {
+    _rawStorageCorrupted = true;
+    try {
+      if (raw) localStorage.setItem(CORRUPT_BACKUP_KEY, raw);
+    } catch {}
+    console.error('[videoStorage] corrupt localStorage detected — writes blocked; backup saved to', CORRUPT_BACKUP_KEY);
     return [];
   }
 }
@@ -159,6 +185,10 @@ export function hasLocalVideoStoreSnapshot() {
 
 // Overwrite the entire store
 export function saveVideos(videos, { reason = 'unspecified' } = {}) {
+  if (_rawStorageCorrupted) {
+    console.warn('[videoStorage] write blocked: storage is corrupted — restore from', CORRUPT_BACKUP_KEY, 'before writing');
+    return false;
+  }
   let serialized = '';
   lastVideoStorageWriteError = null;
   try {
@@ -191,10 +221,17 @@ export function saveVideos(videos, { reason = 'unspecified' } = {}) {
 
 // Remove videos after `days` days.
 // Manual videos expire by `addedAt`; scanned/imported videos expire by `fetchedAt`.
+// Protected from expiry: analyzed, Brain-saved, and pinned videos.
 export function cleanupOldVideos(videos, days = DEFAULT_TTL_DAYS) {
   const cutoff = Date.now() - days * 24 * 60 * 60 * 1000;
   return videos.filter((v) => {
     if (v.isPermanent) return true;
+    // Keep analyzed videos — TTL only targets unanalyzed noise
+    if (v.analyzedAt || v.analysisStatus === 'analyzed') return true;
+    // Keep Brain-saved videos
+    if (v.brainSaved || v.savedToBrain || (Array.isArray(v.knowledgeItemIds) && v.knowledgeItemIds.length > 0)) return true;
+    // Keep pinned videos
+    if (v.isPinned || v.pinned) return true;
     // Keep for 30 days after unpinning so removal feels non-destructive
     if (v.unpinnedAt && new Date(v.unpinnedAt).getTime() > cutoff) return true;
     const retentionAnchor =
@@ -246,7 +283,8 @@ export function upsertVideos(newVideos) {
     }));
 
   if (toAdd.length > 0) {
-    saveVideos([...existing, ...toAdd]);
+    const ok = saveVideos([...existing, ...toAdd]);
+    if (!ok) return [];
   }
   return toAdd;
 }
@@ -553,7 +591,8 @@ export function deleteStoredVideo(id) {
     archiveDeletedVideo(target);
   }
 
-  saveVideos(next);
+  const ok = saveVideos(next);
+  if (!ok) return false;
 
   // Persist to deleted-IDs blacklist so re-sync won't re-add it
   const deleted = loadDeletedIds();
@@ -607,7 +646,8 @@ export function forceUpsertVideo(video) {
     videos.push(record);
   }
 
-  saveVideos(videos);
+  const ok = saveVideos(videos);
+  if (!ok) return null;
   return idx !== -1 ? videos[idx] : record;
 }
 
