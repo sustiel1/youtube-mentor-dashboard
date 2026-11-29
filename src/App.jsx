@@ -13,6 +13,8 @@ import { PAGES } from './pages.config';
 import { normalizeDashboardFilters } from '@/lib/topicFilters';
 import { shouldAutoChannelScan, runChannelScan } from '@/services/channelScanService';
 import { getWorkspaceLibraryUrl, resolveWorkspaceLibraryLocation } from '@/lib/workspaceLibraryRoute';
+// Ticker Memory Hub screen route (/workspace-memory)
+import { MEMORY_WORKSPACE_PAGE, getMemoryWorkspaceUrl, isMemoryWorkspacePath } from '@/lib/memoryWorkspaceRoute';
 
 const DEFAULT_FILTERS = {
   search: "",
@@ -24,7 +26,10 @@ const DEFAULT_FILTERS = {
 
 function AppLayout({ theme, toggleTheme, isDark }) {
   const initialRoute = useMemo(() => resolveWorkspaceLibraryLocation(window.location.pathname, window.location.search), []);
-  const [currentPage, setCurrentPage] = useState(initialRoute.isWorkspaceLibrary ? "WorkspaceLibrary" : "Dashboard");
+  const initialIsMemory = useMemo(() => isMemoryWorkspacePath(window.location.pathname), []);
+  const [currentPage, setCurrentPage] = useState(
+    initialRoute.isWorkspaceLibrary ? "WorkspaceLibrary" : initialIsMemory ? MEMORY_WORKSPACE_PAGE : "Dashboard"
+  );
   const [pageParams, setPageParams] = useState(initialRoute.params || {});
   const [filters, setFilters] = useState(DEFAULT_FILTERS);
   const [saveToBrainOpen, setSaveToBrainOpen] = useState(false);
@@ -56,6 +61,12 @@ function AppLayout({ theme, toggleTheme, isDark }) {
         setPageParams(route.params || {});
         return;
       }
+      // Memory screen: the path decides (filters stay in the query string).
+      if (isMemoryWorkspacePath(window.location.pathname)) {
+        setCurrentPage(MEMORY_WORKSPACE_PAGE);
+        setPageParams({});
+        return;
+      }
       const state = window.history.state;
       setCurrentPage(state?.page && PAGES[state.page] ? state.page : 'Dashboard');
       setPageParams(state?.params || {});
@@ -63,12 +74,15 @@ function AppLayout({ theme, toggleTheme, isDark }) {
 
     if (initialRoute.isWorkspaceLibrary) {
       window.history.replaceState({ page: 'WorkspaceLibrary', params: initialRoute.params || {} }, '', initialRoute.canonicalUrl);
+    } else if (initialIsMemory) {
+      // Keep the query string so a reload keeps the memory filters.
+      window.history.replaceState({ page: MEMORY_WORKSPACE_PAGE, params: {} }, '', getMemoryWorkspaceUrl(window.location.search));
     } else {
       window.history.replaceState({ page: 'Dashboard', params: {} }, '', '/');
     }
     window.addEventListener('popstate', applyLocation);
     return () => window.removeEventListener('popstate', applyLocation);
-  }, [initialRoute]);
+  }, [initialRoute, initialIsMemory]);
 
   const PageComponent = PAGES[currentPage] || PAGES["Dashboard"];
   const normalizedDefaultFilters = useMemo(
@@ -86,7 +100,9 @@ function AppLayout({ theme, toggleTheme, isDark }) {
   };
 
   const navigateTo = (page, params = {}) => {
-    const destination = page === 'WorkspaceLibrary' ? getWorkspaceLibraryUrl(params) : '/';
+    const destination = page === 'WorkspaceLibrary'
+      ? getWorkspaceLibraryUrl(params)
+      : page === MEMORY_WORKSPACE_PAGE ? getMemoryWorkspaceUrl() : '/';
     window.history.pushState({ page, params }, '', destination);
     setCurrentPage(page);
     setPageParams(params);

@@ -30,6 +30,7 @@ import {
   refreshWorkspaceDayMemberFromSource,
   WORKSPACE_DAY_ENTRY_MODES,
 } from '@/lib/workspaceDayModel';
+import { migrateWorkspaceDayToV2 } from '@/lib/journal/journalModel';
 
 export const WORKSPACE_DAYS_STORAGE_KEY = 'workspace_days_v1';
 
@@ -500,6 +501,18 @@ export function refreshWorkspaceDayMember(dayId, workspaceItemId, { liveItem = n
       status: 'refreshed',
       meta: { member: nextMembers[memberIndex] },
     };
+  });
+}
+
+/**
+ * Journal block (day schemaVersion 2). Additive: on first use a v1 record gains `dateKeyIL` and
+ * `journal`, and no existing field is changed. The ONLY operation that writes `day.journal`.
+ * Works on open AND closed days — the journal is not part of the frozen members.
+ */
+export function updateWorkspaceDayJournal(dayId, updateJournal, { storage = localStorage } = {}) {
+  return writeDay('update-journal', storage, dayId, (day) => {
+    const upgraded = migrateWorkspaceDayToV2(day);
+    return { day: { ...upgraded, journal: updateJournal(upgraded.journal, upgraded) }, status: 'journal-updated' };
   });
 }
 

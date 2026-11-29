@@ -39,6 +39,10 @@ HTTP 200 לבדו אינו מעבר — חובה להריץ גם את סעיפי
 | `node --import ./scripts/register-src-aliases.mjs scripts/ymd-summary-v2-qa.mjs` | `ymd_summary_v2`: ולידציה, נרמול, סינון פלייסהולדרים, מסווג תחום (20 כותרות), פרומפט עם `[mm:ss]` |
 | `node scripts/transcript-waterfall-qa.mjs` | סולם התמלולים: סדר שלבים, timeout, ביטול, סיווג שגיאות, נעילת in-flight |
 | `node --import ./scripts/register-src-aliases.mjs scripts/ingest-queue-qa.mjs` | תור קליטה: חילוץ קישורים מטקסט Gmail, אידמפוטנטיות לפי `videoId`, נעילת ריצה, בידוד שגיאה לפריט |
+| `node scripts/ymd-brain-rules-qa.mjs` | כרטיסי כללים: מזהים דטרמיניסטיים, חילוץ מקומי מ-`ymd_summary_v2`, inbox אידמפוטנטי, 4 פעולות אנושיות, דמיון Jaccard, חיפוש מיידי, כשל אחסון ≠ הצלחה |
+| `node scripts/ymd-export-qa.mjs` | ייצוא `ymd.export.v1` ו-`xmi_daily_brief_v1`: בנייה, ולידציה לפי schema, מזהים דטרמיניסטיים, מגבלות XMI |
+| `node --import ./scripts/register-src-aliases.mjs scripts/ymd-journal-qa.mjs` | יומן יומי: `dateKeyIL` לפי `Asia/Jerusalem`, `schemaVersion 2`, אידמפוטנטיות "הוסף ליומן", תפוגת setup מקומית |
+| `node scripts/ymd-gem-docs-qa.mjs` | 4 מסמכי GEM (`docs/gems/*.md`): מבנה, דוגמת פלט עוברת ולידציה, מועמדי כללים נגזרים, אין כפילויות |
 
 קריטריון מעבר לכל שורה: קוד יציאה 0.
 
@@ -59,6 +63,21 @@ HTTP 200 לבדו אינו מעבר — חובה להריץ גם את סעיפי
 | 5.7 | שגיאות | 0 `pageerror` לאורך הריצה |
 
 כללי כתיבה ל-spec: המתנה רק על selectors או תשובות רשת — בלי `waitForTimeout` ובלי `sleep`.
+
+### 5b. E2E — Phase 3: Brain, Journal, Exports
+
+פקודה: `npx playwright test e2e/ymd-phase3-brain.qa.spec.js --reporter=list`
+
+נתונים: סרטונים סינתטיים עם summaries נזרעים ל-`localStorage`; הבדיקה אינה פונה ל-YouTube, Gemini, Claude או XMI (5193).
+
+| # | זרימה | קריטריוני מעבר |
+|---|---|---|
+| P3.1 | הדבקת `ymd_summary_v2` בחלון ה-GEM | הכפתור מציג "שמור סיכום v2"; לחיצה שומרת ומעברת ל-טאב summary; נשאר אחרי reload |
+| P3.2 | מגירת Iron Rules | כפתור "חוקי הברזל" בדשבורד פותח מגירה; מועמדים נגזרים מה-summary |
+| P3.3 | יומן יומי | שלושה סרטונים → שלושה setups ביומן; dateKeyIL נכון לשעון ישראל |
+| P3.4 | ייצוא | ייצוא `ymd.export.v1` עם כל הפריטים; ייצוא `xmi_daily_brief_v1` עובר ולידציה |
+| P3.5 | כלל הברזל | 0 בקשות POST ל-AI בתשלום לאורך כל הזרימות; 0 בקשות ל-5193 |
+| P3.6 | שגיאות | 0 `pageerror` לאורך הריצה |
 
 ## 6. מחוץ לחוזה
 

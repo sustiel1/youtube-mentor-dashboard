@@ -1,7 +1,10 @@
 // Top of the "סיכום" tab: the scan card for every summary (v2, or built from a legacy summary),
 // the domain card for v2 summaries, and the free copy-prompt / paste-JSON flow.
 // Lives inside the existing summary tab — the 7 fixed tabs are unchanged.
-import { useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { toast } from "sonner";
+import { addObservationToOpenDay, JOURNAL_EVENT, listJournalDays } from "@/lib/journal/dayJournal";
+import { buildObservation, journalObservationIds } from "@/lib/journal/journalModel";
 import { getSegments } from "@/lib/localSegmentStore";
 import { buildLegacyScan } from "@/lib/summaryV2/legacyScan";
 import { resolveSummaryDomain } from "@/lib/summaryV2/domain";
@@ -14,6 +17,19 @@ const DETAILS_CLASS = "rounded-lg border border-slate-200 bg-white px-3 py-2 dar
 const SUMMARY_CLASS = "cursor-pointer select-none text-xs font-bold text-slate-700 dark:text-zinc-200";
 
 const RULE_KIND_LABELS = { rule: "כלל", checklist: "צ׳קליסט", mistake: "טעות", pattern: "תבנית" };
+
+// Rows of these markets_technical tables can be added to the daily journal.
+const JOURNAL_ROW_KINDS = { setups: "setup", levels: "level" };
+const JOURNAL_BUTTON = "rounded-lg border border-indigo-200 bg-white px-2 py-0.5 text-[11px] font-semibold text-indigo-700 hover:bg-indigo-50 disabled:cursor-default disabled:border-emerald-200 disabled:text-emerald-700 dark:border-indigo-500/30 dark:bg-zinc-900 dark:text-indigo-300 dark:disabled:border-emerald-500/30 dark:disabled:text-emerald-300";
+
+/** Observation ids already in the open day's journal (empty when no day is open). */
+function readOpenJournalIds() {
+  try {
+    return journalObservationIds(listJournalDays().find((day) => day.status === "open")?.journal);
+  } catch {
+    return new Set();
+  }
+}
 
 /**
  * @param {{
@@ -43,6 +59,50 @@ export function SummaryV2Section({
     () => resolveSummaryDomain({ ...video, summaryV2: null }, { transcriptText }),
     [video, transcriptText],
   );
+
+  // "הוסף ליומן" on setup / key-level rows: an explicit click writes the row to the open day's journal.
+  const [journalIds, setJournalIds] = useState(readOpenJournalIds);
+  useEffect(() => {
+    const refresh = () => setJournalIds(readOpenJournalIds());
+    window.addEventListener(JOURNAL_EVENT, refresh);
+    return () => window.removeEventListener(JOURNAL_EVENT, refresh);
+  }, []);
+
+  const handleAddToJournal = (observation) => {
+    const result = addObservationToOpenDay(observation);
+    if (!result.ok) {
+      toast.error(result.message);
+      return;
+    }
+    // The write fires JOURNAL_EVENT, and the listener above refreshes the "ביומן ✓" state.
+    toast.success(result.createdDay ? "נפתח יום עבודה חדש והשורה נוספה ליומן" : result.added ? "נוסף ליומן" : "השורה כבר ביומן");
+  };
+
+  const renderJournalAction = (sectionKey, row) => {
+    const kind = JOURNAL_ROW_KINDS[sectionKey];
+    if (!kind) return null;
+    const observation = buildObservation(kind, row, {
+      videoId,
+      mentor: video?.channelTitle || video?.channelName || "",
+      videoTitle: video?.title || "",
+      validUntilUtc: summary?.domainBlock?.validUntilUtc || summary?.scan?.timeSensitivity?.validUntilUtc || null,
+      tickers: summary?.domainBlock?.tickers,
+    });
+    if (!observation) return null;
+    const inJournal = journalIds.has(observation.id);
+    return (
+      <button
+        type="button"
+        data-testid="add-to-journal"
+        data-obs-kind={kind}
+        disabled={inJournal}
+        onClick={() => handleAddToJournal(observation)}
+        className={JOURNAL_BUTTON}
+      >
+        {inJournal ? "ביומן ✓" : "הוסף ליומן"}
+      </button>
+    );
+  };
 
   return (
     <div dir="rtl" data-testid="summary-v2-section" className="space-y-2 text-right">
@@ -80,7 +140,12 @@ export function SummaryV2Section({
             <details open className={DETAILS_CLASS}>
               <summary className={SUMMARY_CLASS}>כרטיס תחום</summary>
               <div className="mt-2">
-                <SummaryDomainBlock domain={summary.domain} domainBlock={summary.domainBlock} videoId={videoId} />
+                <SummaryDomainBlock
+                  domain={summary.domain}
+                  domainBlock={summary.domainBlock}
+                  videoId={videoId}
+                  renderRowAction={summary.domain === "markets_technical" ? renderJournalAction : undefined}
+                />
               </div>
             </details>
           )}

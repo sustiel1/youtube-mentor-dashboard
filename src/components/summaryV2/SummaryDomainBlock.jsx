@@ -36,11 +36,14 @@ function Cell({ column, row, videoId }) {
   return <span>{String(value)}</span>;
 }
 
-function SectionTable({ section, rows, videoId }) {
+function SectionTable({ section, rows, videoId, renderRowAction }) {
   const list = (Array.isArray(rows) ? rows : []).filter((row) => row && typeof row === "object");
   // A column appears only when at least one row has a value for it.
   const columns = section.columns.filter((column) => list.some((row) => hasValue(row[column.key])));
   if (list.length === 0 || columns.length === 0) return null;
+  // Optional per-row action (for example "הוסף ליומן"); the column exists only when a row has one.
+  const actions = renderRowAction ? list.map((row) => renderRowAction(section.key, row)) : [];
+  const hasActions = actions.some(Boolean);
   return (
     <div className="overflow-x-auto">
       <table className="w-full border-collapse text-sm">
@@ -49,6 +52,7 @@ function SectionTable({ section, rows, videoId }) {
             {columns.map((column) => (
               <th key={column.key} scope="col" className="px-2 py-1.5 text-start font-semibold whitespace-nowrap">{column.label}</th>
             ))}
+            {hasActions && <th scope="col" className="px-2 py-1.5 text-start font-semibold whitespace-nowrap">יומן</th>}
           </tr>
         </thead>
         <tbody>
@@ -59,6 +63,7 @@ function SectionTable({ section, rows, videoId }) {
                   <Cell column={column} row={row} videoId={videoId} />
                 </td>
               ))}
+              {hasActions && <td className="px-2 py-1.5 align-top text-start whitespace-nowrap">{actions[rowIndex]}</td>}
             </tr>
           ))}
         </tbody>
@@ -149,12 +154,12 @@ function Freshness({ value }) {
   );
 }
 
-function SectionBody({ section, block, videoId }) {
+function SectionBody({ section, block, videoId, renderRowAction }) {
   const value = block[section.key];
   switch (section.type) {
     case "text": return <p className="text-sm leading-relaxed text-slate-800 dark:text-zinc-200">{String(value)}</p>;
     case "regime": return <Regime value={value} />;
-    case "table": return <SectionTable section={section} rows={value} videoId={videoId} />;
+    case "table": return <SectionTable section={section} rows={value} videoId={videoId} renderRowAction={renderRowAction} />;
     case "list": return <ItemList items={value} videoId={videoId} />;
     case "code": return <CodeSnippets items={value} videoId={videoId} />;
     case "frameworks": return <Frameworks items={value} />;
@@ -173,9 +178,12 @@ function SectionCard({ label, tone = "neutral", children }) {
 }
 
 /**
- * @param {{ domain: string, domainBlock: object, videoId: string }} props
+ * @param {{
+ *   domain: string, domainBlock: object, videoId: string,
+ *   renderRowAction?: (sectionKey: string, row: object) => import("react").ReactNode,
+ * }} props
  */
-export function SummaryDomainBlock({ domain, domainBlock, videoId }) {
+export function SummaryDomainBlock({ domain, domainBlock, videoId, renderRowAction }) {
   const sections = getRenderableSections(domain, domainBlock);
   if (!DOMAIN_TEMPLATES[domain] || sections.length === 0) return null;
   return (
@@ -196,7 +204,7 @@ export function SummaryDomainBlock({ domain, domainBlock, videoId }) {
         }
         return (
           <SectionCard key={section.key} label={section.label} tone={section.tone}>
-            <SectionBody section={section} block={domainBlock} videoId={videoId} />
+            <SectionBody section={section} block={domainBlock} videoId={videoId} renderRowAction={renderRowAction} />
           </SectionCard>
         );
       })}

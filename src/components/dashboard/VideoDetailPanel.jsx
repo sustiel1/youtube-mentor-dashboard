@@ -49,10 +49,10 @@ import { fetchTranscript, fetchTranscriptPayload, fetchTranscriptWaterfall, getB
 import { TRANSCRIPT_STAGE_LABELS } from "@/lib/transcript/transcriptWaterfall";
 import { createAbortableLock, describeAbort } from "@/lib/abortableLock";
 import { buildSummaryV2Patch } from "@/lib/summaryV2/persist";
-import { isPlaceholderText } from "@/lib/summaryV2/schema";
+import { isPlaceholderText, looksLikeSummaryV2, normalizeSummaryV2 } from "@/lib/summaryV2/schema";
 import { SummaryV2Section } from "@/components/summaryV2/SummaryV2Section";
 import { buildExternalVideoObject } from "@/services/youtubeOEmbed";
-import { clearSegments } from "@/lib/localSegmentStore";
+import { clearSegments, getSegments } from "@/lib/localSegmentStore";
 import { getTranscriptLookupVideoIds, getVideoTranscriptText, resolveTranscriptForChapters } from "@/lib/videoTranscriptUtils";
 import { deleteChunks } from "@/lib/localChunkStore";
 import { extractTimestampsFromDescription, getVideoIdFromUrl } from "@/services/youtubeMetadata";
@@ -6789,6 +6789,27 @@ export function VideoDetailPanel({
     setGemsPersistenceError('');
     const raw = gemsPasteInput.trim();
     if (!raw) { setGemsPasteError("הדבק JSON לפני לחיצה על החל"); return; }
+    // ymd_summary_v2 pasted into this window: validated + normalized above (currentGemsJsonValidation),
+    // saved straight into the video's summaryV2 record. Local and free — no AI request.
+    const summaryV2Paste = currentGemsJsonValidation.summaryV2;
+    if (summaryV2Paste) {
+      if (!summaryV2Paste.ok) {
+        setGemsPasteError(`ymd_summary_v2 לא נשמר — ${summaryV2Paste.errors.join(' | ')}`);
+        return;
+      }
+      if (!persistAnalysisState(buildSummaryV2Patch(video, summaryV2Paste.value))) {
+        setGemsPersistenceError('שמירת הסיכום נכשלה — הסיכום לא נשמר. בדוק את שטח האחסון ונסה שוב.');
+        return;
+      }
+      finalizeGemsPasteAfterApply();
+      setGemsPasteError('');
+      setIsGemsPasteOpen(false);
+      setActiveTab('summary');
+      toast.success(summaryV2Paste.warnings.length > 0
+        ? `סיכום ymd_summary_v2 נשמר ✓ (${summaryV2Paste.warnings.length} הערות)`
+        : 'סיכום ymd_summary_v2 נשמר ✓');
+      return;
+    }
     const result = parseAndValidateGemsJson(raw);
     if (!result.ok) {
       const outcome = repairGemsJsonDeterministically(raw);
@@ -7128,6 +7149,23 @@ export function VideoDetailPanel({
   const currentGemsJsonValidation = useMemo(() => {
     const raw = gemsPasteInput.trim();
     if (!raw) return { hasValue: false, isValid: false, parseValid: false, schemaValid: false, error: null, result: null, densityWarnings: [] };
+    // A ymd_summary_v2 payload has its own validator (same one as the paste box of the "סיכום" tab).
+    if (looksLikeSummaryV2(raw)) {
+      const segments = Array.isArray(video?.transcriptSegments) && video.transcriptSegments.length > 0
+        ? video.transcriptSegments
+        : getSegments(rowTimestampYoutubeId);
+      const summaryV2 = normalizeSummaryV2(raw, { videoId: rowTimestampYoutubeId, segments, durationSeconds: getVideoDurationSeconds(video) });
+      return {
+        hasValue: true,
+        isValid: summaryV2.ok,
+        parseValid: true,
+        schemaValid: summaryV2.ok,
+        error: summaryV2.ok ? null : new Error(summaryV2.errors.join(' | ')),
+        result: null,
+        densityWarnings: [],
+        summaryV2,
+      };
+    }
     const result = parseAndValidateGemsJson(raw);
     const error = result.diagnostics
       ? new Error(result.diagnostics.message)
@@ -7141,11 +7179,19 @@ export function VideoDetailPanel({
       result,
       densityWarnings: result.validation?.densityWarnings || [],
     };
-  }, [gemsPasteInput]);
+  }, [gemsPasteInput, video, rowTimestampYoutubeId]);
 
   useEffect(() => {
     const raw = gemsPasteInput.trim();
     if (!raw || currentGemsJsonValidation.isValid) return;
+    if (currentGemsJsonValidation.summaryV2) {
+      // The GEMS JSON repair flow does not apply to ymd_summary_v2: show its own validation errors.
+      setGemsParsedErrorInfo(null);
+      setGemsErrorContext(null);
+      setGemsAiRepairResult(null);
+      setGemsPasteError(`ymd_summary_v2 לא תקין — ${currentGemsJsonValidation.summaryV2.errors.join(' | ')}`);
+      return;
+    }
 
     const outcome = repairGemsJsonDeterministically(raw);
     const diagnostics = outcome.original?.diagnostics;
@@ -13773,6 +13819,7 @@ export function VideoDetailPanel({
           </p>
         )}
         <textarea
+          data-testid="gems-paste-input"
           className={`w-full h-72 rounded-lg border p-3 text-xs text-slate-800 resize-y font-mono leading-relaxed focus:outline-none focus:ring-2 dark:bg-zinc-900 dark:text-zinc-100 ${
             gemsPasteError
               ? 'border-red-300 focus:ring-red-300 dark:border-red-700'
@@ -14016,9 +14063,10 @@ export function VideoDetailPanel({
             <button
               onClick={handleApplyGemsJson}
               disabled={!canStartGemsAnalysis}
+              data-testid="gems-apply"
               className="px-5 py-2 text-sm bg-violet-600 text-white rounded-lg disabled:opacity-50 hover:bg-violet-700 font-semibold"
             >
-              התחל ניתוח
+              {currentGemsJsonValidation.summaryV2 ? 'שמור סיכום v2' : 'התחל ניתוח'}
             </button>
           </div>
           <div data-testid="gems-secondary-actions" className="flex min-w-0 gap-2 overflow-x-auto pb-1">

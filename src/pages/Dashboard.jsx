@@ -25,6 +25,7 @@ import { toast } from "sonner";
 import { FilterBar, LibrarySearchInput } from "@/components/dashboard/FilterBar";
 import { ExternalVideoModal } from "@/components/dashboard/ExternalVideoModal";
 import { BulkIngestModal } from "@/components/ingest/BulkIngestModal";
+import { IronRulesDrawer } from "@/components/brain/IronRulesDrawer";
 import { PdfUploader } from "@/components/upload/PdfUploader";
 import { VideoDetailPanel } from "@/components/dashboard/VideoDetailPanel";
 import { VideoCard } from "@/components/dashboard/VideoCard";
@@ -500,6 +501,7 @@ export default function Dashboard({
   const [panelOpen, setPanelOpen] = useState(false);
   const [isExternalVideoModalOpen, setIsExternalVideoModalOpen] = useState(false);
   const [isBulkIngestOpen, setIsBulkIngestOpen] = useState(false);
+  const [isIronRulesOpen, setIsIronRulesOpen] = useState(false);
   const [activeDashboardFilter, setActiveDashboardFilter] = useState(null);
   const [learningStatusFilter, setLearningStatusFilter] = useState(null);
   const [isChannelScanning, setIsChannelScanning] = useState(false);
@@ -1221,6 +1223,17 @@ export default function Dashboard({
                 <span className="whitespace-nowrap">תור קליטה</span>
               </button>
 
+              {/* Brain drawer — approved rules (מסחר / בנייה), pending rules, daily journal + exports. Local only. */}
+              <button
+                type="button"
+                data-testid="dashboard-iron-rules"
+                title="חוקי הברזל: כללים שאישרת מסיכומי הסרטונים, כללים ממתינים, יומן יומי וייצוא"
+                onClick={() => setIsIronRulesOpen(true)}
+                className="shrink-0 inline-flex items-center gap-2 rounded-xl border border-indigo-200 bg-white px-3 py-2 text-xs font-semibold text-indigo-700 hover:bg-indigo-50 transition-colors dark:border-indigo-500/30 dark:bg-zinc-900 dark:text-indigo-300 dark:hover:bg-indigo-500/10"
+              >
+                <span className="whitespace-nowrap">חוקי הברזל</span>
+              </button>
+
               {/* PDF upload — extracts text client-side and opens in VideoDetailPanel */}
               <PdfUploader onDocumentCreated={handlePdfDocumentCreated} />
 
@@ -1433,6 +1446,8 @@ export default function Dashboard({
           setPanelOpen(true);
         }}
       />
+
+      {isIronRulesOpen && <IronRulesDrawer open onClose={() => setIsIronRulesOpen(false)} />}
 
       {isBulkIngestOpen && (
         <BulkIngestModal

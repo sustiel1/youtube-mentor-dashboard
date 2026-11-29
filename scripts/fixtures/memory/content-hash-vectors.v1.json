@@ -1,0 +1,61 @@
+{
+  "note": "member_hash = sha256(canonical JSON of the member payload) — plan 3.7. canonical = sorted keys, no whitespace, UTF-8.",
+  "vectors": [
+    {
+      "name": "x member",
+      "input": {
+        "text": "אנבידיה מזנקת אחרי הדוחות",
+        "tickers": [
+          "NVDA",
+          "AMD"
+        ],
+        "topics": [
+          "earnings"
+        ],
+        "originUrl": "https://x.com/example_handle/status/1234567890123456789",
+        "originTimestampS": null,
+        "publishedAtUtc": "2026-09-27T07:15:00.000Z",
+        "mappingInputs": {
+          "layer": "news",
+          "catalystType": "earnings"
+        },
+        "sourceFields": {
+          "postKey": "x:1234567890123456789"
+        }
+      },
+      "canonical": "{\"mappingInputs\":{\"catalystType\":\"earnings\",\"layer\":\"news\"},\"originTimestampS\":null,\"originUrl\":\"https://x.com/example_handle/status/1234567890123456789\",\"publishedAtUtc\":\"2026-09-27T07:15:00.000Z\",\"sourceFields\":{\"postKey\":\"x:1234567890123456789\"},\"text\":\"אנבידיה מזנקת אחרי הדוחות\",\"tickers\":[\"AMD\",\"NVDA\"],\"topics\":[\"earnings\"]}",
+      "expected": "5529066709084b0ae1b09e5dd1c05d345f82d0803fe29862ab70cdb6bc7052fb"
+    },
+    {
+      "name": "youtube member, key order irrelevant",
+      "input": {
+        "sourceFields": {
+          "itemType": "technical"
+        },
+        "mappingInputs": {
+          "sectionKey": "stock-technicals",
+          "ticker": "NVDA"
+        },
+        "text": "תמיכה ב־118",
+        "originUrl": "https://www.youtube.com/watch?v=VIDEOID0001&t=754s",
+        "originTimestampS": 754,
+        "publishedAtUtc": null,
+        "topics": [],
+        "tickers": [
+          "NVDA"
+        ]
+      },
+      "canonical": "{\"mappingInputs\":{\"sectionKey\":\"stock-technicals\",\"ticker\":\"NVDA\"},\"originTimestampS\":754,\"originUrl\":\"https://www.youtube.com/watch?v=VIDEOID0001&t=754s\",\"publishedAtUtc\":null,\"sourceFields\":{\"itemType\":\"technical\"},\"text\":\"תמיכה ב־118\",\"tickers\":[\"NVDA\"],\"topics\":[]}",
+      "expected": "eeed92a4286cbb572aa6503698b180e4323d2e9cd69fec7d4b22bbbbde451a3f"
+    },
+    {
+      "name": "missing optional fields become null / empty",
+      "input": {
+        "text": "x",
+        "originUrl": "https://x.com/a/status/1"
+      },
+      "canonical": "{\"mappingInputs\":{},\"originTimestampS\":null,\"originUrl\":\"https://x.com/a/status/1\",\"publishedAtUtc\":null,\"sourceFields\":{},\"text\":\"x\",\"tickers\":[],\"topics\":[]}",
+      "expected": "62175f4e4da79491a5564bc63b241e522e8ccf3a9f3c90b84502e67fbb489244"
+    }
+  ]
+}

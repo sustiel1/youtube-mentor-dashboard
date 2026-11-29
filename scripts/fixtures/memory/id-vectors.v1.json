@@ -1,0 +1,202 @@
+{
+  "idScheme": 1,
+  "note": "Shared id vectors (plan 3.4). Copy to every client repo; generated from ticker-memory-hub src/ids.js v1.",
+  "vectors": [
+    {
+      "name": "x status url, news layer",
+      "input": {
+        "sourceKind": "x",
+        "originUrl": "https://x.com/example_handle/status/1234567890123456789",
+        "mappingInputs": {
+          "layer": "news"
+        }
+      },
+      "expected": {
+        "ok": true,
+        "id": "x:1234567890123456789/news",
+        "postKey": "x:1234567890123456789"
+      }
+    },
+    {
+      "name": "twitter.com mobile url, technical layer",
+      "input": {
+        "sourceKind": "x",
+        "originUrl": "https://mobile.twitter.com/Example/status/42/photo/1",
+        "mappingInputs": {
+          "layer": "technical"
+        }
+      },
+      "expected": {
+        "ok": true,
+        "id": "x:42/technical",
+        "postKey": "x:42"
+      }
+    },
+    {
+      "name": "capital alias maps to smart-money",
+      "input": {
+        "sourceKind": "x",
+        "originUrl": "https://x.com/i/web/status/777",
+        "mappingInputs": {
+          "layer": "capital"
+        }
+      },
+      "expected": {
+        "ok": true,
+        "id": "x:777/smart-money",
+        "postKey": "x:777"
+      }
+    },
+    {
+      "name": "x url without status id is unstable",
+      "input": {
+        "sourceKind": "x",
+        "originUrl": "https://x.com/example_handle",
+        "mappingInputs": {
+          "layer": "news"
+        }
+      },
+      "expected": {
+        "ok": false,
+        "reason": "unstable_id"
+      }
+    },
+    {
+      "name": "x missing url",
+      "input": {
+        "sourceKind": "x",
+        "originUrl": "",
+        "mappingInputs": {
+          "layer": "news"
+        }
+      },
+      "expected": {
+        "ok": false,
+        "reason": "missing_post_url"
+      }
+    },
+    {
+      "name": "x unknown layer",
+      "input": {
+        "sourceKind": "x",
+        "originUrl": "https://x.com/a/status/1",
+        "mappingInputs": {
+          "layer": "crypto"
+        }
+      },
+      "expected": {
+        "ok": false,
+        "reason": "id_mismatch"
+      }
+    },
+    {
+      "name": "youtube ticker row",
+      "input": {
+        "sourceKind": "youtube",
+        "originUrl": "https://www.youtube.com/watch?v=VIDEOID0001&t=754s",
+        "text": "תמיכה ב־118",
+        "mappingInputs": {
+          "ticker": "$nvda",
+          "sectionKey": "stock-technicals"
+        },
+        "sourceFields": {
+          "itemType": "technical"
+        }
+      },
+      "expected": {
+        "ok": true,
+        "id": "yt:VIDEOID0001:NVDA:technical",
+        "postKey": "yt:VIDEOID0001"
+      }
+    },
+    {
+      "name": "youtube ticker class share",
+      "input": {
+        "sourceKind": "youtube",
+        "originUrl": "https://youtu.be/VIDEOID0001?t=5",
+        "text": "x",
+        "mappingInputs": {
+          "ticker": "BRK-B",
+          "sectionKey": "stocks-mentioned"
+        },
+        "sourceFields": {
+          "itemType": "mention"
+        }
+      },
+      "expected": {
+        "ok": true,
+        "id": "yt:VIDEOID0001:BRK.B:mention",
+        "postKey": "yt:VIDEOID0001"
+      }
+    },
+    {
+      "name": "youtube row without ticker uses section + text hash",
+      "input": {
+        "sourceKind": "youtube",
+        "originUrl": "https://www.youtube.com/watch?v=VIDEOID0001",
+        "text": "הפד צפוי להוריד ריבית",
+        "mappingInputs": {
+          "sectionKey": "macro"
+        },
+        "sourceFields": {}
+      },
+      "expected": {
+        "ok": true,
+        "id": "yt:VIDEOID0001:macro:198645c8d318d7eb",
+        "postKey": "yt:VIDEOID0001"
+      }
+    },
+    {
+      "name": "youtube useful knowledge row",
+      "input": {
+        "sourceKind": "youtube",
+        "originUrl": "https://www.youtube.com/watch?v=VIDEOID0001",
+        "text": "לא להיכנס לפני פתיחה",
+        "mappingInputs": {
+          "usefulKnowledgeSection": "rules"
+        },
+        "sourceFields": {}
+      },
+      "expected": {
+        "ok": true,
+        "id": "yt:VIDEOID0001:uk-rules:8de79afdbe68507c",
+        "postKey": "yt:VIDEOID0001"
+      }
+    },
+    {
+      "name": "youtube stop-list ticker falls back to section id",
+      "input": {
+        "sourceKind": "youtube",
+        "originUrl": "https://www.youtube.com/watch?v=VIDEOID0001",
+        "text": "CPI היום",
+        "mappingInputs": {
+          "ticker": "CPI",
+          "sectionKey": "economic-calendar"
+        },
+        "sourceFields": {
+          "itemType": "mention"
+        }
+      },
+      "expected": {
+        "ok": true,
+        "id": "yt:VIDEOID0001:economic-calendar:c6c83be1598e9ae2",
+        "postKey": "yt:VIDEOID0001"
+      }
+    },
+    {
+      "name": "youtube bad url",
+      "input": {
+        "sourceKind": "youtube",
+        "originUrl": "https://example.com/v",
+        "text": "x",
+        "mappingInputs": {
+          "sectionKey": "macro"
+        }
+      },
+      "expected": {
+        "ok": false,
+        "reason": "missing_origin_url"
+      }
+    }
+  ]
+}
