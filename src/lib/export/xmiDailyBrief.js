@@ -11,7 +11,7 @@ export const XMI_BRIEF_SCHEMA = 'xmi_daily_brief_v1';
 export const XMI_REGIMES = Object.freeze(['Risk-On', 'Risk-Off', 'Mixed']);
 export const XMI_TONES = Object.freeze(['bullish', 'bearish', 'caution']);
 export const XMI_DIRECTIONS = Object.freeze(['bullish', 'bearish', 'neutral']);
-export const XMI_LIMITS = Object.freeze({ bottomLine: 400, text: 600, short: 120, rows: 30, plan: 15 });
+export const XMI_LIMITS = Object.freeze({ bottomLine: 400, text: 600, short: 120, rows: 30, plan: 15, focus: 5 });
 export const XMI_TICKER_RE = /^[A-Z0-9.\-_^=]{1,12}$/;
 
 const REGIME_TONE = Object.freeze({ 'Risk-On': 'bullish', 'Risk-Off': 'bearish', Mixed: 'caution' });
