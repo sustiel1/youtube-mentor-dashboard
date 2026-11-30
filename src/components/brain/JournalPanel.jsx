@@ -16,6 +16,7 @@ import {
 import { getLocalVideos } from "@/lib/localVideoStore";
 import { ENUM_LABELS } from "@/lib/summaryV2/templates";
 import { BUTTON, BUTTON_SECONDARY, FIELD, FIELD_INLINE } from "./styles";
+import { formatDateIL } from "@/lib/formatIL";
 
 const BUTTON_PRIMARY = `${BUTTON} bg-indigo-600 text-white hover:bg-indigo-700`;
 const LINK_BUTTON = "text-xs font-semibold text-red-700 hover:underline dark:text-red-300";
@@ -34,17 +35,11 @@ const formFromJournal = (journal) => ({
 
 const formatDateKey = (key) => (/^\d{4}-\d{2}-\d{2}$/.test(key || "") ? key.split("-").reverse().join(".") : "—");
 
-function formatIsraelDate(isoUtc) {
-  const ms = Date.parse(isoUtc || "");
-  if (!Number.isFinite(ms)) return "";
-  return new Intl.DateTimeFormat("he-IL", { timeZone: "Asia/Jerusalem", day: "2-digit", month: "2-digit", year: "numeric" }).format(ms);
-}
-
 function ValidUntil({ observation }) {
   if (!observation.validUntilUtc) return null;
   return (
     <span className="text-xs text-slate-500 dark:text-zinc-400">
-      בתוקף עד <span dir="ltr" className="tabular-nums">{formatIsraelDate(observation.validUntilUtc)}</span>
+      בתוקף עד <span dir="ltr" className="tabular-nums">{formatDateIL(observation.validUntilUtc)}</span>
     </span>
   );
 }

@@ -2,6 +2,7 @@
 // (markets / macro / AI & dev / general). Sections and cells without data are not rendered.
 import { DOMAIN_TEMPLATES, ENUM_LABELS, getRenderableSections } from "@/lib/summaryV2/templates";
 import { TimestampLink } from "./SummaryScanCard";
+import { formatDateTimeIL } from "@/lib/formatIL";
 
 const TONE_CLASS = {
   positive: "border-emerald-200 bg-emerald-50/60 dark:border-emerald-500/30 dark:bg-emerald-500/5",
@@ -17,14 +18,6 @@ const REGIME_CLASS = {
 
 const hasValue = (value) => value !== undefined && value !== null && value !== "";
 
-function formatIsraelDateTime(value) {
-  const ms = Date.parse(value);
-  if (!Number.isFinite(ms)) return String(value);
-  return new Intl.DateTimeFormat("he-IL", {
-    timeZone: "Asia/Jerusalem", day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit",
-  }).format(ms);
-}
-
 function Cell({ column, row, videoId }) {
   const value = row[column.key];
   if (column.type === "time") return <TimestampLink videoId={videoId} t={row.t} verified={row.tVerified} />;
@@ -32,7 +25,7 @@ function Cell({ column, row, videoId }) {
   if (column.type === "enum") return <span>{ENUM_LABELS[column.enumKey]?.[value] || String(value)}</span>;
   if (column.type === "num") return <span dir="ltr" className="tabular-nums">{String(value)}</span>;
   if (column.type === "code") return <span dir="ltr" className="font-mono text-[13px]">{String(value)}</span>;
-  if (column.type === "date") return <span dir="ltr" className="tabular-nums">{formatIsraelDateTime(value)}</span>;
+  if (column.type === "date") return <span dir="ltr" className="tabular-nums">{formatDateTimeIL(value) || String(value)}</span>;
   return <span>{String(value)}</span>;
 }
 

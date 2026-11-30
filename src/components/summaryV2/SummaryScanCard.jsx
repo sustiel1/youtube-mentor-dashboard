@@ -3,6 +3,7 @@
 // Display only: no state, no network.
 import { buildStaticYouTubeTimestampLink } from "@/lib/staticVideoTimestamp";
 import { SUMMARY_DOMAIN_LABELS, SUMMARY_VERDICT_LABELS } from "@/lib/summaryV2/schema";
+import { formatIL } from "@/lib/formatIL";
 
 const VERDICT_STYLES = {
   act: "border-emerald-300 bg-emerald-50 text-emerald-800 dark:border-emerald-500/40 dark:bg-emerald-500/10 dark:text-emerald-300",
@@ -53,7 +54,7 @@ function ValidityChip({ validUntilUtc }) {
   const ms = Date.parse(validUntilUtc || "");
   if (!Number.isFinite(ms)) return null;
   const expired = ms < Date.now();
-  const label = new Intl.DateTimeFormat("he-IL", { timeZone: "Asia/Jerusalem", day: "2-digit", month: "2-digit" }).format(ms);
+  const label = formatIL(ms, { day: "2-digit", month: "2-digit" });
   return (
     <span
       className={expired
