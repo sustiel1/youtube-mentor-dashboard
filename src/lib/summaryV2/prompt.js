@@ -3,7 +3,7 @@
 // JSON back. Building the prompt is local string work — it never calls a model.
 import { DOMAIN_TEMPLATES } from './templates.js';
 import {
-  BOTTOM_LINE_MAX_CHARS, SUMMARY_DOMAIN_LABELS, SUMMARY_DOMAINS, SUMMARY_V2_SCHEMA, TOP3_MAX_ITEMS,
+  BOTTOM_LINE_MAX_CHARS, STRATEGY_MAX_MINUTES, SUMMARY_DOMAIN_LABELS, SUMMARY_DOMAINS, SUMMARY_V2_SCHEMA, TOP3_MAX_ITEMS,
 } from './schema.js';
 
 const MARKER_INTERVAL_SECONDS = 30;
@@ -66,6 +66,7 @@ function buildEnvelopeSkeleton(domain, videoId) {
     chapters: [{ title: 'כותרת תוכן (לא "פרק 3")', t: 0, gist: 'שורה אחת' }],
     ruleCandidates: [{ kind: 'rule | checklist | mistake | pattern', if: 'תנאי', then: 'פעולה', t: 1200, quote: 'ציטוט קצר' }],
     quotes: [{ text: 'ציטוט חשוב', t: 300 }],
+    strategyDetected: { hasStrategy: true, minutes: ['12:34'], note: 'שורה אחת — איזו שיטה המנטור מציג' },
     notCovered: ['שאלה שהסרטון לא עונה עליה'],
   };
 }
@@ -102,6 +103,12 @@ export function buildSummaryV2Prompt({ video = {}, videoId, domain, segments = [
     ...timeRules.map((rule, index) => `${8 + index}. ${rule}`),
     `${8 + timeRules.length}. בלי כפילויות: אותו רעיון לא מופיע פעמיים בניסוחים שונים.`,
     `${9 + timeRules.length}. videoId חייב להיות בדיוק "${videoId}".`,
+    // Optional flag so the user learns from the regular summary that a strategy is worth exporting to XMI.
+    `${10 + timeRules.length}. strategyDetected — רשות. hasStrategy: true רק אם המנטור מציג שיטת מסחר מוגדרת (כניסה, סטופ, יעד או תנאי מדיד). ${
+      timed.hasMarkers
+        ? `minutes — עד ${STRATEGY_MAX_MINUTES} דקות בפורמט mm:ss שבהן השיטה מוסברת, מסימוני ה-[mm:ss] בתמלול. `
+        : 'בתמלול אין סימוני זמן — אל תכלול minutes. '
+    }note — שורה אחת. אין שיטה כזו בסרטון — השמט את strategyDetected לגמרי.`,
     '',
     `כללים לתחום ${SUMMARY_DOMAIN_LABELS[safeDomain]}:`,
     ...template.rules.map((rule) => `- ${rule}`),

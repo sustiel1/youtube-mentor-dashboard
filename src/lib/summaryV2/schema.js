@@ -25,6 +25,7 @@ export const RULE_CANDIDATE_KINDS = Object.freeze(['rule', 'checklist', 'mistake
 
 export const BOTTOM_LINE_MAX_CHARS = 140;
 export const TOP3_MAX_ITEMS = 3;
+export const STRATEGY_MAX_MINUTES = 5;
 const EXAMPLE_VIDEO_ID = 'abc123XYZ00';
 
 // ─── Placeholder filter ──────────────────────────────────────────────────────
@@ -83,6 +84,14 @@ export function parseTimeToSeconds(value) {
   const numbers = parts.map(Number);
   if (numbers.slice(1).some((n) => n >= 60)) return null;
   return numbers.reduce((total, n) => total * 60 + n, 0);
+}
+
+/** Whole seconds → "mm:ss" (or "h:mm:ss"), the same shape the prompt asks the model for. */
+function formatClockText(totalSeconds) {
+  const hours = Math.floor(totalSeconds / 3600);
+  const mm = String(Math.floor((totalSeconds % 3600) / 60)).padStart(2, '0');
+  const ss = String(totalSeconds % 60).padStart(2, '0');
+  return hours > 0 ? `${hours}:${mm}:${ss}` : `${mm}:${ss}`;
 }
 
 function normalizeForMatch(text) {
@@ -347,6 +356,27 @@ export function normalizeSummaryV2(input, options = {}) {
 
   const notCovered = list(raw.notCovered).map(cleanText).filter(Boolean);
   if (notCovered.length > 0) value.notCovered = notCovered;
+
+  // Optional lightweight flag: "this video presents a trading strategy worth exporting to XMI".
+  // Old summaries simply lack it; a malformed one (no boolean hasStrategy) is ignored, never an error.
+  const strategyRaw = raw.strategyDetected;
+  if (strategyRaw && typeof strategyRaw === 'object' && !Array.isArray(strategyRaw) && typeof strategyRaw.hasStrategy === 'boolean') {
+    const strategyDetected = { hasStrategy: strategyRaw.hasStrategy };
+    if (strategyRaw.hasStrategy) {
+      const seconds = list(strategyRaw.minutes)
+        .map(parseTimeToSeconds)
+        .filter((t) => {
+          if (t === null) return false;
+          if (ctx.durationSeconds !== null && t > ctx.durationSeconds + 5) { ctx.droppedTimes += 1; return false; }
+          return true;
+        });
+      const minutes = [...new Set(seconds)].sort((a, b) => a - b).slice(0, STRATEGY_MAX_MINUTES).map(formatClockText);
+      if (minutes.length > 0) strategyDetected.minutes = minutes;
+      const note = cleanText(strategyRaw.note);
+      if (note) strategyDetected.note = note;
+    }
+    value.strategyDetected = strategyDetected;
+  }
 
   if (ctx.droppedTimes > 0) {
     warnings.push(`${ctx.droppedTimes} זמנים חרגו מאורך הסרטון והוסרו`);

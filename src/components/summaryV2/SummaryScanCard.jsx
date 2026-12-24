@@ -2,7 +2,7 @@
 // bottom line, verdict, and up to 3 concrete actions, each linking to its moment in the video.
 // Display only: no state, no network.
 import { buildStaticYouTubeTimestampLink } from "@/lib/staticVideoTimestamp";
-import { SUMMARY_DOMAIN_LABELS, SUMMARY_VERDICT_LABELS } from "@/lib/summaryV2/schema";
+import { parseTimeToSeconds, SUMMARY_DOMAIN_LABELS, SUMMARY_VERDICT_LABELS } from "@/lib/summaryV2/schema";
 import { formatIL } from "@/lib/formatIL";
 
 const VERDICT_STYLES = {
@@ -67,10 +67,29 @@ function ValidityChip({ validUntilUtc }) {
   );
 }
 
+// "🎯 זוהתה אסטרטגיה · 12:34": the Gem flagged a trading strategy worth the "אסטרטגיה ל-XMI" tab.
+// The minutes come from the model with no quote, so their links stay "≈" (not verified).
+function StrategyPill({ strategyDetected, videoId }) {
+  if (strategyDetected?.hasStrategy !== true) return null;
+  const minutes = Array.isArray(strategyDetected.minutes) ? strategyDetected.minutes : [];
+  return (
+    <span
+      data-testid="scan-strategy-pill"
+      title={`${strategyDetected.note ? `${strategyDetected.note} — ` : ""}אפשר לייצא ל-XMI בלשונית "אסטרטגיה ל-XMI" במגירת חוקי הברזל`}
+      className={`${CHIP_CLASS} border-fuchsia-300 bg-fuchsia-50 text-fuchsia-800 dark:border-fuchsia-500/40 dark:bg-fuchsia-500/10 dark:text-fuchsia-300`}
+    >
+      <span>🎯 זוהתה אסטרטגיה</span>
+      {minutes.map((minute) => (
+        <TimestampLink key={minute} videoId={videoId} t={parseTimeToSeconds(minute)} verified={false} />
+      ))}
+    </span>
+  );
+}
+
 /**
- * @param {{ scan: object, domain?: string, videoId: string, isLegacy?: boolean, validUntilUtc?: string, notCovered?: string[] }} props
+ * @param {{ scan: object, domain?: string, videoId: string, isLegacy?: boolean, validUntilUtc?: string, notCovered?: string[], strategyDetected?: { hasStrategy: boolean, minutes?: string[], note?: string } }} props
  */
-export function SummaryScanCard({ scan, domain, videoId, isLegacy = false, validUntilUtc, notCovered = [] }) {
+export function SummaryScanCard({ scan, domain, videoId, isLegacy = false, validUntilUtc, notCovered = [], strategyDetected }) {
   if (!scan) return null;
   const actions = Array.isArray(scan.top3) ? scan.top3 : [];
   const validity = validUntilUtc || scan.timeSensitivity?.validUntilUtc;
@@ -94,6 +113,7 @@ export function SummaryScanCard({ scan, domain, videoId, isLegacy = false, valid
         <ConfidenceDots value={scan.confidence} />
         {domain && SUMMARY_DOMAIN_LABELS[domain] && <span className={NEUTRAL_CHIP}>{SUMMARY_DOMAIN_LABELS[domain]}</span>}
         <ValidityChip validUntilUtc={validity} />
+        <StrategyPill strategyDetected={strategyDetected} videoId={videoId} />
         {isLegacy && <span className={NEUTRAL_CHIP} title="סיכום בפורמט הישן — בלי פסק דין ובלי זמנים מאומתים">סיכום ישן</span>}
       </div>
 

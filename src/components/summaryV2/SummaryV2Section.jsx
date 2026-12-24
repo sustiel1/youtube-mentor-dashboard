@@ -113,6 +113,7 @@ export function SummaryV2Section({
           videoId={videoId}
           validUntilUtc={summary.domainBlock?.validUntilUtc}
           notCovered={summary.notCovered}
+          strategyDetected={summary.strategyDetected}
         />
       )}
       {!summary && legacyScan && <SummaryScanCard scan={legacyScan} videoId={videoId} isLegacy />}
