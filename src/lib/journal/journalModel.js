@@ -76,10 +76,16 @@ export function formatSetupNumbers(observation) {
     .join(' · ');
 }
 
-/** obs:sha256(videoId|symbol|type|price) — the same row always yields the same id. */
-export function observationIdFor({ videoId, symbol, type, price }) {
-  const seed = [videoId || '', String(symbol || '').trim().toUpperCase(), type || '', finite(price) ?? ''].join('|');
-  return `obs:${sha256Hex(seed)}`;
+/**
+ * obs:sha256(videoId|symbol|type|price) — the same row always yields the same id.
+ * `occurrence` (1-based, default 1) separates rows that share all four fields (e.g. two setups on
+ * one symbol/video without an entry price); occurrence 1 keeps the original seed, so existing ids
+ * never change.
+ */
+export function observationIdFor({ videoId, symbol, type, price, occurrence = 1 }) {
+  const seed = [videoId || '', String(symbol || '').trim().toUpperCase(), type || '', finite(price) ?? ''];
+  if (occurrence > 1) seed.push(`#${occurrence}`);
+  return `obs:${sha256Hex(seed.join('|'))}`;
 }
 
 function prune(record) {
@@ -89,10 +95,11 @@ function prune(record) {
 /**
  * @param {'setup'|'level'} kind
  * @param {object} row a `setups[]` / `levels[]` row of a markets_technical summary
- * @param {{ videoId?: string, mentor?: string, videoTitle?: string, validUntilUtc?: string|null, tickers?: object[] }} context
+ * @param {{ videoId?: string, mentor?: string, videoTitle?: string, validUntilUtc?: string|null, tickers?: object[], occurrence?: number }} context
+ * `occurrence` is the 1-based index of this row among rows that would otherwise share an id.
  * @returns {object|null} null when the row has no symbol (or a level has no numeric price)
  */
-export function buildObservation(kind, row, { videoId = null, mentor = '', videoTitle = '', validUntilUtc = null, tickers = [] } = {}) {
+export function buildObservation(kind, row, { videoId = null, mentor = '', videoTitle = '', validUntilUtc = null, tickers = [], occurrence = 1 } = {}) {
   if (!row || typeof row !== 'object') return null;
   const symbol = text(row.symbol).toUpperCase();
   if (!symbol) return null;
@@ -116,7 +123,7 @@ export function buildObservation(kind, row, { videoId = null, mentor = '', video
       ? (target > entry ? 'bullish' : 'bearish')
       : biasDirection;
     return prune({
-      id: observationIdFor({ videoId, symbol, type: 'setup', price: entry }),
+      id: observationIdFor({ videoId, symbol, type: 'setup', price: entry, occurrence }),
       kind: 'setup',
       symbol,
       direction,
@@ -136,7 +143,7 @@ export function buildObservation(kind, row, { videoId = null, mentor = '', video
     if (price === null) return null;
     const levelType = text(row.type) || 'level';
     return prune({
-      id: observationIdFor({ videoId, symbol, type: levelType, price }),
+      id: observationIdFor({ videoId, symbol, type: levelType, price, occurrence }),
       kind: 'level',
       symbol,
       direction: biasDirection,

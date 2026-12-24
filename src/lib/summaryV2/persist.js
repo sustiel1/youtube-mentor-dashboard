@@ -8,7 +8,8 @@
  */
 export function buildSummaryV2Patch(video, summary, nowIso = new Date().toISOString()) {
   return {
-    summaryV2: { ...summary, savedAtUtc: nowIso },
+    // `firstSavedAtUtc` survives re-saves: exports derive stable ids from it (savedAtUtc moves on every save).
+    summaryV2: { ...summary, savedAtUtc: nowIso, firstSavedAtUtc: video?.summaryV2?.firstSavedAtUtc || video?.summaryV2?.savedAtUtc || nowIso },
     // A summarized video counts as analyzed, which also protects it from the 30-day cleanup.
     analyzedAt: video?.analyzedAt || nowIso,
     analysisStatus: 'analyzed',

@@ -34,6 +34,8 @@ export function buildYmdExport({ videos = [], ruleCards = [], journalDays = [], 
     if (!isSummaryV2(summary)) continue;
     const videoId = summary.videoId || video.youtubeId || video.videoId;
     if (!videoId) continue;
+    // The same video stored twice must not export its rows twice (rows below get occurrence-based ids).
+    if (seen.has(`yt:${videoId}`)) continue;
     push('video_summary', `yt:${videoId}`, summary);
 
     const mentor = video.channelTitle || video.channelName || '';
@@ -42,14 +44,19 @@ export function buildYmdExport({ videos = [], ruleCards = [], journalDays = [], 
       const context = { videoId, mentor, videoTitle: video.title || '', validUntilUtc: block.validUntilUtc || null, tickers: block.tickers };
       for (const [kind, rows] of [['level', block.levels], ['setup', block.setups]]) {
         for (const row of Array.isArray(rows) ? rows : []) {
-          const observation = buildObservation(kind, row, context);
+          let observation = buildObservation(kind, row, context);
+          // Two rows on one symbol/video with the same (or no) price share an id — give the later one a new occurrence.
+          for (let occurrence = 2; observation && seen.has(observation.id); occurrence += 1) {
+            observation = buildObservation(kind, row, { ...context, occurrence });
+          }
           if (observation) push('market_observation', observation.id, observation);
         }
       }
     }
     const regime = typeof block.regime === 'string' ? block.regime : block.regime?.value;
     if (JOURNAL_REGIMES.includes(regime) && isIsoUtc(summary.savedAtUtc)) {
-      const dateKeyIL = resolveDateKeyIL(summary.savedAtUtc);
+      // Anchored on the FIRST save so re-saving the summary on another day keeps the same regime_call id.
+      const dateKeyIL = resolveDateKeyIL(isIsoUtc(summary.firstSavedAtUtc) ? summary.firstSavedAtUtc : summary.savedAtUtc);
       const data = { regime, dateKeyIL, source: { videoId, url: `https://www.youtube.com/watch?v=${videoId}` } };
       if (block.regime?.why) data.why = block.regime.why;
       if (mentor) data.source.mentor = mentor;

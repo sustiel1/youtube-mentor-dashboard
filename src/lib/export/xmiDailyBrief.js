@@ -99,6 +99,12 @@ export function validateXmiDailyBrief(brief) {
 
 // ─── Building a brief from the journal ───────────────────────────────────────
 
+/** Caps a row list at XMI's limit and records the omitted rows in `skipped` — never a silent cut. */
+function capRows(rows, kind, skipped) {
+  if (rows.length > XMI_LIMITS.rows) skipped.push(`${kind}: ${rows.length - XMI_LIMITS.rows} שורות מעבר למגבלת ${XMI_LIMITS.rows} — לא יוצאו`);
+  return rows.slice(0, XMI_LIMITS.rows);
+}
+
 const clip = (value, max) => {
   const text = String(value ?? '').replace(/\s+/g, ' ').trim();
   return text.length > max ? `${text.slice(0, max - 1)}…` : text;
@@ -157,7 +163,7 @@ function buildTechnicals(journal, now, skipped) {
     if (levelsText) row.levels = clip(levelsText, XMI_LIMITS.text);
     rows.push(row);
   }
-  return rows.slice(0, XMI_LIMITS.rows);
+  return capRows(rows, 'technicals', skipped);
 }
 
 /** Macro summaries the user saved on that Israel date (their source of macro rows and catalysts). */
@@ -172,7 +178,7 @@ export function selectMacroSummariesForDate(videos, dateKeyIL) {
 
 // Rows taken from a mentor's video carry `raw: true` ("unverified" tag in XMI). Their tone is not
 // stated per row in the source, so it follows the regime that summary declared (else "caution").
-function buildMacroRows(summaries) {
+function buildMacroRows(summaries, skipped) {
   const rows = [];
   for (const summary of summaries) {
     const tone = REGIME_TONE[summary.domainBlock?.regime?.value] || 'caution';
@@ -183,10 +189,10 @@ function buildMacroRows(summaries) {
       rows.push(row);
     }
   }
-  return rows.slice(0, XMI_LIMITS.rows);
+  return capRows(rows, 'macro', skipped);
 }
 
-function buildCatalystRows(summaries) {
+function buildCatalystRows(summaries, skipped) {
   const rows = [];
   for (const summary of summaries) {
     for (const item of Array.isArray(summary.domainBlock?.calendar) ? summary.domainBlock.calendar : []) {
@@ -200,7 +206,7 @@ function buildCatalystRows(summaries) {
       });
     }
   }
-  return rows.slice(0, XMI_LIMITS.rows);
+  return capRows(rows, 'catalysts', skipped);
 }
 
 /**
@@ -222,8 +228,8 @@ export function buildXmiDailyBrief({ dateKeyIL, journal, macroSummaries = [], no
     session: XMI_EXPORT_SESSION,
     regime: journal.regime,
     bottomLine,
-    macro: buildMacroRows(macroSummaries),
-    catalysts: buildCatalystRows(macroSummaries),
+    macro: buildMacroRows(macroSummaries, skipped),
+    catalysts: buildCatalystRows(macroSummaries, skipped),
     technicals: buildTechnicals(journal, now, skipped),
     smartMoney: [],
     tomorrowPlan: (Array.isArray(journal.tomorrowPlan) ? journal.tomorrowPlan : [])
