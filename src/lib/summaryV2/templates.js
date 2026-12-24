@@ -18,7 +18,7 @@ export const DOMAIN_TEMPLATES = Object.freeze({
   markets_technical: {
     skeleton: {
       regime: { value: 'Risk-On | Risk-Off | Mixed', why: 'למה — משפט אחד' },
-      tickers: [{ symbol: 'NVDA', bias: 'bullish | bearish | neutral', timeframe: 'intraday | swing | position', t: 754 }],
+      tickers: [{ symbol: 'NVDA', bias: 'bullish | bearish | neutral', timeframe: 'intraday | swing | position', note: 'משפט או שניים — מה הדובר אמר על הנכס', t: 754 }],
       levels: [{ symbol: 'NVDA', type: 'support | resistance | trigger | stop | target', price: 132.5, condition: 'סגירה מעל', t: 754 }],
       setups: [{ symbol: 'NVDA', pattern: 'שם התבנית', entry: 133, stop: 128, target: 145, invalidation: 'מתי הרעיון מתבטל', rr: 2.4, t: 800 }],
       indicators: [{ name: 'RSI', reading: '72', implication: 'מה זה אומר' }],
@@ -29,7 +29,9 @@ export const DOMAIN_TEMPLATES = Object.freeze({
     },
     rules: [
       'ב-levels וב-setups מחירים הם מספרים בלבד — לא "בסביבות" ולא טווח מילולי.',
-      'כל setup חייב לכלול invalidation (מתי הרעיון מתבטל). setup בלי invalidation — להשמיט.',
+      // Softened: a ticker with no explicit invalidation is kept out of setups but is NOT dropped from the summary.
+      'כל setup חייב לכלול invalidation (מתי הרעיון מתבטל). טיקר בלי invalidation מפורש לא נכנס ל-setups אבל גם לא מושמט: המחירים שנאמרו עליו נרשמים ב-levels, ומה שהדובר אמר עליו ב-tickers[].note.',
+      'tickers[].note — רשות: משפט או שניים שמסכמים מה הדובר אמר על הנכס. רק מה שנאמר בפועל.',
       'אסור ניסוחים גנריים ("השוק תנודתי", "צריך להיזהר") — רק מה שהדובר אמר בפועל על נכס מסוים.',
       'symbol הוא טיקר באנגלית (NVDA, SPY, BTC).',
       'validUntilUtc — עד מתי הרמות וה-setups רלוונטיים, רק אם הדובר ציין אופק זמן.',
@@ -38,7 +40,7 @@ export const DOMAIN_TEMPLATES = Object.freeze({
       REGIME_SECTION,
       { key: 'tickers', label: 'מניות ונכסים', type: 'table', columns: [
         col('symbol', 'סימול', 'code'), col('bias', 'כיוון', 'enum', { enumKey: 'bias' }),
-        col('timeframe', 'טווח', 'enum', { enumKey: 'timeframe' }), col('t', 'בסרטון', 'time'),
+        col('timeframe', 'טווח', 'enum', { enumKey: 'timeframe' }), col('note', 'מה נאמר'), col('t', 'בסרטון', 'time'),
       ] },
       { key: 'levels', label: 'רמות מחיר', type: 'table', columns: [
         col('symbol', 'סימול', 'code'), col('type', 'סוג', 'enum', { enumKey: 'levelType' }),

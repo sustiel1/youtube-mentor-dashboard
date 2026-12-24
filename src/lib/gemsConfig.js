@@ -3,6 +3,13 @@ export const MARKET_BRIEF_GEM_KEY = "marketBrief";
 export const MARKET_BRIEF_GEM_LABEL = "מבזק בוקר/ערב";
 export const MARKET_BRIEF_GEM_URL = "https://gemini.google.com/gem/efb7637a12d6";
 
+// Unified "main summarizer" Gem — one gateway returning ymd_summary_v2 for every video type.
+// Opens the Gemini app (not a /gem/ URL); the user can still override it via "ערוך URL".
+// (The earlier /customize/skills/d/... link opened the Skill *editor*, so it is not used.)
+export const SUMMARY_V2_GEM_KEY = "summaryV2";
+export const SUMMARY_V2_GEM_LABEL = "מסכם סרטונים ראשי";
+export const SUMMARY_V2_GEM_URL = "https://gemini.google.com/app?usp=sharing";
+
 export const GEM_STORAGE_KEYS = {
   general: "gemUrl.general",
   political: "gemUrl.political",
@@ -14,6 +21,7 @@ export const GEM_STORAGE_KEYS = {
   news: "gemUrl.news",
   dayTrading: "gemUrl.dayTrading",
   marketBrief: "gemUrl.marketBrief",
+  summaryV2: "gemUrl.summaryV2",
 };
 
 export const defaultGems = {
@@ -27,6 +35,7 @@ export const defaultGems = {
   news: "https://gemini.google.com/gem/0e687d497bd3",
   dayTrading: "", // TODO: add Gemini GEM URL (TJS מסחר יומי) when ready
   marketBrief: MARKET_BRIEF_GEM_URL,
+  summaryV2: SUMMARY_V2_GEM_URL,
 };
 
 function normalizeGemUrl(url) {
@@ -49,7 +58,9 @@ export function isGeminiGemUrl(url) {
   if (!value) return false;
   try {
     const parsed = new URL(value);
-    return parsed.hostname === "gemini.google.com" && parsed.pathname.startsWith("/gem/");
+    // Gems live under /gem/; the unified summarizer opens the plain Gemini app (/app).
+    return parsed.hostname === "gemini.google.com"
+      && (parsed.pathname.startsWith("/gem/") || parsed.pathname === "/app");
   } catch {
     return false;
   }
@@ -80,6 +91,9 @@ export function getGemConfigSnapshot() {
     if (!value && typeof legacy[key] === "string") {
       value = legacy[key];
     }
+
+    // Drop the earlier wrong default (a Skill-editor link) so the corrected default applies.
+    if (key === "summaryV2" && value.includes("/customize/skills/")) value = "";
 
     snapshot[key] = normalizeGemUrl(value || defaultGems[key] || "");
   });

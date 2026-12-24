@@ -317,6 +317,12 @@ export function normalizeSummaryV2(input, options = {}) {
     scan,
   };
 
+  // Optional depth layer: the video retold in order as short paragraphs (an array, or one string
+  // split on blank lines). Old summaries simply lack it; the scan fields above are not affected.
+  const overviewSource = typeof raw.overview === 'string' ? raw.overview.split(/\n\s*\n/) : list(raw.overview);
+  const overview = overviewSource.map(cleanText).filter(Boolean);
+  if (overview.length > 0) value.overview = overview;
+
   const domainBlock = cleanDeep(raw.domainBlock, ctx);
   if (domainBlock && !Array.isArray(domainBlock) && typeof domainBlock === 'object') value.domainBlock = domainBlock;
 
@@ -325,7 +331,11 @@ export function normalizeSummaryV2(input, options = {}) {
       const title = cleanText(chapter?.title);
       if (!title) return null;
       const gist = cleanText(chapter?.gist);
-      return withTime(gist ? { title, gist } : { title }, chapter, gist || title, ctx);
+      const item = gist ? { title, gist } : { title };
+      // Optional depth layer: what was actually said in this chapter, as short bullet points.
+      const points = list(chapter?.points).map(cleanText).filter(Boolean);
+      if (points.length > 0) item.points = points;
+      return withTime(item, chapter, gist || title, ctx);
     })
     .filter(Boolean);
   if (chapters.length > 0) value.chapters = chapters;

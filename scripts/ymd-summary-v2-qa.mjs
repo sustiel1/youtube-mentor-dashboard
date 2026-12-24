@@ -11,7 +11,7 @@ import {
   SUMMARY_DOMAINS, SUMMARY_DOMAIN_LABELS, SUMMARY_VERDICT_LABELS, verifyTimedEvidence,
 } from '../src/lib/summaryV2/schema.js';
 import { DOMAIN_TEMPLATES, getRenderableSections } from '../src/lib/summaryV2/templates.js';
-import { buildSummaryV2Prompt, buildTimestampedTranscript } from '../src/lib/summaryV2/prompt.js';
+import { buildSummaryV2Prompt, buildTimestampedTranscript, SUMMARY_V2_SKILL_PREFIX, withSummaryV2SkillPrefix } from '../src/lib/summaryV2/prompt.js';
 import { resolveSummaryDomain } from '../src/lib/summaryV2/domain.js';
 import { buildLegacyScan } from '../src/lib/summaryV2/legacyScan.js';
 
@@ -247,6 +247,12 @@ check('prompt: without timed segments the model is told not to invent times', ()
   assert.equal(hasTimestamps, false);
   assert.ok(prompt.includes('אל תכלול את השדה t'));
   assert.ok(prompt.includes('טקסט תמלול בלי זמנים'));
+});
+
+check('prompt: skill prefix goes on top once, never twice', () => {
+  const once = withSummaryV2SkillPrefix('גוף');
+  assert.equal(once, `${SUMMARY_V2_SKILL_PREFIX}\n\nגוף`);
+  assert.equal(withSummaryV2SkillPrefix(once), once);
 });
 
 // ---- legacy summaries ----

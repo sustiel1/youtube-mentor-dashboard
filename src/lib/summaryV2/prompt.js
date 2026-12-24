@@ -8,6 +8,15 @@ import {
 
 const MARKER_INTERVAL_SECONDS = 30;
 
+// Skill-trigger line put at the very top of any text copied for the main summarizer GEM.
+export const SUMMARY_V2_SKILL_PREFIX = 'הפעל את מסכם-סרטונים-ראשי:';
+
+// Prepends the skill line + a blank line. Idempotent: text that already starts with it is returned as-is.
+export function withSummaryV2SkillPrefix(text) {
+  const body = String(text ?? '');
+  return body.startsWith(SUMMARY_V2_SKILL_PREFIX) ? body : `${SUMMARY_V2_SKILL_PREFIX}\n\n${body}`;
+}
+
 export function formatClock(totalSeconds) {
   const whole = Math.max(0, Math.floor(Number(totalSeconds) || 0));
   const hours = Math.floor(whole / 3600);
@@ -62,8 +71,9 @@ function buildEnvelopeSkeleton(domain, videoId) {
       whoFor: 'למי זה רלוונטי — שורה אחת',
       timeSensitivity: { kind: 'evergreen | dated', validUntilUtc: null },
     },
+    overview: ['פסקה קצרה — מה נאמר בתחילת הסרטון', 'פסקה קצרה — ההמשך, לפי סדר הסרטון'],
     domainBlock: DOMAIN_TEMPLATES[domain].skeleton,
-    chapters: [{ title: 'כותרת תוכן (לא "פרק 3")', t: 0, gist: 'שורה אחת' }],
+    chapters: [{ title: 'כותרת תוכן (לא "פרק 3")', t: 0, gist: 'שורה אחת', points: ['נקודה שנאמרה בפרק', 'נקודה נוספת'] }],
     ruleCandidates: [{ kind: 'rule | checklist | mistake | pattern', if: 'תנאי', then: 'פעולה', t: 1200, quote: 'ציטוט קצר' }],
     quotes: [{ text: 'ציטוט חשוב', t: 300 }],
     strategyDetected: { hasStrategy: true, minutes: ['12:34'], note: 'שורה אחת — איזו שיטה המנטור מציג' },
@@ -109,6 +119,9 @@ export function buildSummaryV2Prompt({ video = {}, videoId, domain, segments = [
         ? `minutes — עד ${STRATEGY_MAX_MINUTES} דקות בפורמט mm:ss שבהן השיטה מוסברת, מסימוני ה-[mm:ss] בתמלול. `
         : 'בתמלול אין סימוני זמן — אל תכלול minutes. '
     }note — שורה אחת. אין שיטה כזו בסרטון — השמט את strategyDetected לגמרי.`,
+    // Optional depth layer: it adds detail under the scan fields and never replaces them.
+    `${11 + timeRules.length}. overview — רשות. 3–5 פסקאות קצרות (2–3 משפטים כל אחת) שמספרות מה נאמר בסרטון, לפי סדר הסרטון. זו שכבת עומק: היא לא מחליפה את scan ולא חוזרת על bottomLine.`,
+    `${12 + timeRules.length}. chapters[].points — רשות. 2–5 נקודות קצרות לכל פרק: מה נאמר בו בפועל (טענה, נתון או דוגמה). אין תוכן אמיתי — השמט את points.`,
     '',
     `כללים לתחום ${SUMMARY_DOMAIN_LABELS[safeDomain]}:`,
     ...template.rules.map((rule) => `- ${rule}`),

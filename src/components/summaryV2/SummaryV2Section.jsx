@@ -54,6 +54,8 @@ export function SummaryV2Section({
   }, [video?.transcriptSegments, video?.transcriptImportedAt, videoId]);
   const summary = isSummaryV2(video?.summaryV2) ? video.summaryV2 : null;
   const legacyScan = useMemo(() => (summary ? null : buildLegacyScan(video)), [summary, video]);
+  // Scan actions that carry a transcript quote: the quote is shown in its own block under the cards.
+  const actionQuotes = (summary?.scan?.top3 || []).filter((action) => action.quote);
   // The template for the NEXT summary: manual choice, else local keyword classification of the title.
   const resolved = useMemo(
     () => resolveSummaryDomain({ ...video, summaryV2: null }, { transcriptText }),
@@ -137,6 +139,17 @@ export function SummaryV2Section({
 
       {summary && (
         <>
+          {/* Depth layer: the video retold in order. Rendered only when the summary carries it. */}
+          {summary.overview?.length > 0 && (
+            <details open data-testid="summary-v2-overview" className={DETAILS_CLASS}>
+              <summary className={SUMMARY_CLASS}>סקירה — מה נאמר בסרטון</summary>
+              <div className="mt-2 space-y-2">
+                {summary.overview.map((paragraph, index) => (
+                  <p key={index} className="text-sm leading-relaxed text-slate-800 dark:text-zinc-200">{paragraph}</p>
+                ))}
+              </div>
+            </details>
+          )}
           {summary.domainBlock && (
             <details open className={DETAILS_CLASS}>
               <summary className={SUMMARY_CLASS}>כרטיס תחום</summary>
@@ -157,10 +170,31 @@ export function SummaryV2Section({
                 {summary.chapters.map((chapter, index) => (
                   <li key={index} className="flex items-start gap-2 text-sm text-slate-800 dark:text-zinc-200">
                     <TimestampLink videoId={videoId} t={chapter.t} verified={chapter.tVerified} />
-                    <span className="min-w-0 flex-1">
+                    <div className="min-w-0 flex-1">
                       <span className="font-semibold">{chapter.title}</span>
                       {chapter.gist && <span className="text-slate-600 dark:text-zinc-400"> — {chapter.gist}</span>}
+                      {chapter.points?.length > 0 && (
+                        <ul data-testid="summary-v2-chapter-points" className="mt-1 list-disc space-y-0.5 ps-4 text-[13px] text-slate-700 dark:text-zinc-300">
+                          {chapter.points.map((point, pointIndex) => <li key={pointIndex}>{point}</li>)}
+                        </ul>
+                      )}
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </details>
+          )}
+          {actionQuotes.length > 0 && (
+            <details data-testid="summary-v2-action-quotes" className={DETAILS_CLASS}>
+              <summary className={SUMMARY_CLASS}>ציטוטים מאחורי הפעולות ({actionQuotes.length})</summary>
+              <ul className="mt-2 space-y-1.5">
+                {actionQuotes.map((action, index) => (
+                  <li key={index} className="flex items-start gap-2 text-sm text-slate-800 dark:text-zinc-200">
+                    <span className="min-w-0 flex-1">
+                      <span className="font-semibold">{action.text}</span>
+                      <span className="block text-xs text-slate-600 dark:text-zinc-400">״{action.quote}״</span>
                     </span>
+                    <TimestampLink videoId={videoId} t={action.t} verified={action.tVerified} />
                   </li>
                 ))}
               </ul>
@@ -191,6 +225,7 @@ export function SummaryV2Section({
                     <span className="min-w-0 flex-1">
                       {rule.if && <><span className="font-semibold">אם</span> {rule.if} </>}
                       {rule.then && <><span className="font-semibold">אז</span> {rule.then}</>}
+                      {rule.quote && <span className="block text-xs text-slate-600 dark:text-zinc-400">״{rule.quote}״</span>}
                     </span>
                     <TimestampLink videoId={videoId} t={rule.t} verified={rule.tVerified} />
                   </li>

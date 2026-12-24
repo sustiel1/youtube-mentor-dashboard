@@ -10,15 +10,18 @@ import {
   MARKET_BRIEF_GEM_LABEL,
   openGeminiGemUrl,
   saveGemConfigSnapshot,
+  SUMMARY_V2_GEM_KEY,
+  SUMMARY_V2_GEM_LABEL,
 } from "@/lib/gemsConfig";
-import {
-  isMarketBriefWorkflowVideo,
-  resolveWorkflowGemRecommendation,
-  resolveWorkflowGemSelection,
-} from "@/lib/gemRecommender";
+import { isMarketBriefWorkflowVideo } from "@/lib/gemRecommender";
 import { GemsSettingsModal } from "./GemsSettingsModal";
 import { cn } from "@/lib/utils";
 import { loadTopics } from "@/services/topicStorage";
+import { useMentors } from "@/hooks/useMentors";
+import { buildMentorStrategyGemPayload } from "@/lib/export/mentorStrategyGemPrompt";
+import { withSummaryV2SkillPrefix } from "@/lib/summaryV2/prompt";
+import { resolveSummaryDomain } from "@/lib/summaryV2/domain";
+import { mentorOf, videoIdOf } from "@/lib/export/mentorStrategyVideo";
 
 // ── Fixed GEM definitions ─────────────────────────────────────────────────────
 
@@ -42,6 +45,14 @@ const MARKET_BRIEF_GEM = {
   description: "Gem משותף למבזקי לייב, בוקר ולייט נייט",
 };
 
+// Unified main summarizer — the default recommendation for every non-brief video (returns ymd_summary_v2).
+const SUMMARY_V2_GEM = {
+  key: SUMMARY_V2_GEM_KEY,
+  label: SUMMARY_V2_GEM_LABEL,
+  icon: "🧭",
+  description: "השער המרכזי לכל סרטוני היוטיוב — סיכומי שוק, מאקרו, טכני, פונדמנטלי, AI וכללי (ymd_summary_v2)",
+};
+
 // Learning / knowledge GEMS — rendered as individual rows outside GEMS TJS
 const KNOWLEDGE_MARKET_GEMS = [
   { key: "technical",   label: "ניתוח טכני", icon: "📉", description: "ניתוח טכני של גרפים, מגמות ונקודות כניסה ויציאה" },
@@ -50,7 +61,7 @@ const KNOWLEDGE_MARKET_GEMS = [
 
 const TJS_GEM_KEYS = new Set(TJS_GEMS.map((g) => g.key));
 const BRIEF_WORKFLOW_HIDDEN_LABELS = new Set(["מבזק בוקר", "מאקרו", "מסחר יומי", "AP Builder"]);
-const ALL_FIXED_GEMS = [...FIXED_GEMS_TOP, MARKET_BRIEF_GEM, ...TJS_GEMS, ...KNOWLEDGE_MARKET_GEMS];
+const ALL_FIXED_GEMS = [...FIXED_GEMS_TOP, SUMMARY_V2_GEM, MARKET_BRIEF_GEM, ...TJS_GEMS, ...KNOWLEDGE_MARKET_GEMS];
 
 // Keys that use saveGemConfigSnapshot (vs. direct localStorage for dynamic topics)
 const FIXED_GEM_KEYS = new Set(ALL_FIXED_GEMS.map((g) => g.key));
@@ -89,7 +100,7 @@ function validateUrl(raw) {
   const v = raw.trim();
   if (!v) return "יש להזין כתובת URL";
   if (!v.startsWith("https://")) return "ה-URL חייב להתחיל ב-https://";
-  if (!isGeminiGemUrl(v)) return "יש להזין URL תקין של Gemini GEM בפורמט https://gemini.google.com/gem/...";
+  if (!isGeminiGemUrl(v)) return "יש להזין URL תקין של Gemini GEM בפורמט https://gemini.google.com/gem/... או https://gemini.google.com/app";
   return null;
 }
 
@@ -131,18 +142,22 @@ export function GemSelectionModal({
   onOpenChange,
   video,
   topics = [],
-  recommendedGemKey,
-  recommendedConfidencePct = null,
   savedGemKey,
   onSave,
   fullTranscriptText = "",
+  timedTranscriptText = "", // same transcript with [mm:ss] markers; "" when the video has no real timings
   onGemOpened = null,
   onGemSummaryPaste = null,
   tjsRecommendation = null,
 }) {
   const isMarketBriefWorkflow = isMarketBriefWorkflowVideo(video);
-  const workflowRecommendedGemKey = resolveWorkflowGemRecommendation(video, recommendedGemKey);
-  const initialSelection = resolveWorkflowGemSelection({ video, savedGemKey, recommendedGemKey });
+  // The unified summarizer is the default for EVERY video, daily briefs included (the brief GEM stays under
+  // "אפשרויות נוספות"). The classifier's per-video recommendation and its % confidence do not apply to it.
+  // Deliberately not using resolveWorkflowGemRecommendation(): it forces the brief GEM for brief videos.
+  const recommendedGemKey = SUMMARY_V2_GEM_KEY;
+  const recommendedConfidencePct = null;
+  const workflowRecommendedGemKey = recommendedGemKey;
+  const initialSelection = savedGemKey || recommendedGemKey;
   const additionalOptionsId = useId();
   const [selected, setSelected]                 = useState(initialSelection);
   const [gemUrls, setGemUrls]                   = useState(() => {
@@ -165,6 +180,9 @@ export function GemSelectionModal({
     shouldExpandAdditionalOptions({ savedGemKey, workflowRecommendedGemKey })
   );
   const wasOpenRef = useRef(false);
+  // Optional: prepend the XMI strategy prompt (ymd_mentor_strategy_v1) to what is copied. Off by default.
+  const [attachStrategy, setAttachStrategy] = useState(false);
+  const { data: mentorRecords = [] } = useMentors();
   const [expandedCategory, setExpandedCategory] = useState(() =>
     getCategoryForKey(initialSelection, [])
   );
@@ -206,7 +224,7 @@ export function GemSelectionModal({
     const justOpened = open && !wasOpenRef.current;
     wasOpenRef.current = open;
     if (justOpened) {
-      const initialKey = resolveWorkflowGemSelection({ video, savedGemKey, recommendedGemKey });
+      const initialKey = savedGemKey || recommendedGemKey;
       setSelected(initialKey);
       setIsConfiguringUrl(false);
       setUrlDraft("");
@@ -270,7 +288,19 @@ export function GemSelectionModal({
       toast.error("אין תמלול להעתקה — ה-GEM נפתח ללא תוכן");
       return;
     }
-    const payload = [
+    // Prefer the [mm:ss]-marked transcript so the GEM can fill the `t` / `strategyDetected.minutes` fields.
+    const transcriptForCopy = timedTranscriptText || fullTranscriptText;
+    // Main summarizer GEM only: the header also names the exact videoId and — when the domain is known
+    // (manual choice or a keyword match, same resolution as the summary tab; not the no-signal default) — the domain.
+    const summaryV2HeaderLines = [];
+    if (selected === SUMMARY_V2_GEM_KEY) {
+      const copyVideoId = videoIdOf(video);
+      const resolvedDomain = resolveSummaryDomain({ ...video, summaryV2: null }, { transcriptText: fullTranscriptText });
+      if (copyVideoId) summaryV2HeaderLines.push(`videoId: ${copyVideoId}`);
+      if (resolvedDomain.source !== "default") summaryV2HeaderLines.push(`domain: ${resolvedDomain.domain}`);
+    }
+    const standardPayload = [
+      ...summaryV2HeaderLines,
       `Title: ${video?.title || ""}`,
       `Channel: ${video?.channelTitle || video?.channelName || ""}`,
       `Category: ${category}`,
@@ -281,8 +311,18 @@ export function GemSelectionModal({
       "Include every required comma between adjacent JSON properties and array items.",
       "",
       "Transcript:",
-      fullTranscriptText,
+      transcriptForCopy,
     ].join("\n");
+    // With the toggle on, the copy is "<strategy prompt> --- transcript" for this video + its mentor.
+    const basePayload = attachStrategy
+      ? buildMentorStrategyGemPayload({
+        videoId: videoIdOf(video),
+        mentor: mentorOf(video, new Map(mentorRecords.map((record) => [record.id, record]))),
+        transcript: transcriptForCopy,
+      })
+      : standardPayload;
+    // Main summarizer GEM only: put the skill-trigger line at the very top of the copied text.
+    const payload = selected === SUMMARY_V2_GEM_KEY ? withSummaryV2SkillPrefix(basePayload) : basePayload;
     // Start both privileged browser operations synchronously from the click.
     // Awaiting clipboard first can consume transient user activation and cause
     // the subsequent window.open call to be blocked as a popup.
@@ -300,7 +340,9 @@ export function GemSelectionModal({
     try {
       if (!clipboardPromise) throw new Error("Clipboard unavailable");
       await clipboardPromise;
-      toast.success("✓ ה-GEM נפתח והתמלול הועתק — הדבק עם Ctrl+V");
+      toast.success(attachStrategy
+        ? "✓ ה-GEM נפתח, פרומפט האסטרטגיה והתמלול הועתקו — הדבק עם Ctrl+V"
+        : "✓ ה-GEM נפתח והתמלול הועתק — הדבק עם Ctrl+V");
     } catch {
       toast.error("ה-GEM נפתח, אך לא ניתן להעתיק ללוח — השתמש בכפתור ההעתקה הנפרד");
     }
@@ -332,7 +374,7 @@ export function GemSelectionModal({
 
   const handleCopyOnly = async () => {
     if (!fullTranscriptText) { toast.error("אין תמלול"); return; }
-    try { await navigator.clipboard.writeText(fullTranscriptText); toast.success("התמלול הועתק"); }
+    try { await navigator.clipboard.writeText(timedTranscriptText || fullTranscriptText); toast.success("התמלול הועתק"); }
     catch { toast.error("לא ניתן להעתיק"); }
   };
 
@@ -485,6 +527,7 @@ export function GemSelectionModal({
 
   const renderFullGemOptionsList = () => (
     <>
+      {renderSingleRow(MARKET_BRIEF_GEM)}
       {renderSingleRow(FIXED_GEMS_TOP.find((g) => g.key === "political"))}
       {renderTJSAccordion()}
       {renderSingleRow(KNOWLEDGE_MARKET_GEMS.find((g) => g.key === "technical"))}
@@ -572,6 +615,7 @@ export function GemSelectionModal({
                   >
                     {isMarketBriefWorkflow ? (
                       <>
+                        {renderSingleRow(MARKET_BRIEF_GEM)}
                         {renderSingleRow(FIXED_GEMS_TOP.find((g) => g.key === "political"))}
                         {renderSingleRow(KNOWLEDGE_MARKET_GEMS.find((g) => g.key === "technical"))}
                         {renderSingleRow(KNOWLEDGE_MARKET_GEMS.find((g) => g.key === "fundamental"))}
@@ -733,7 +777,17 @@ export function GemSelectionModal({
             )}
 
             {/* ── Sticky footer ───────────────────────────────────────────── */}
-            <div className="shrink-0 flex gap-2 border-t border-slate-100 dark:border-zinc-800 px-5 py-4 bg-white dark:bg-zinc-950">
+            <div className="shrink-0 flex flex-wrap gap-2 border-t border-slate-100 dark:border-zinc-800 px-5 py-4 bg-white dark:bg-zinc-950">
+              <label className="flex w-full cursor-pointer items-center gap-2 text-xs font-medium text-slate-600 dark:text-zinc-300">
+                <input
+                  type="checkbox"
+                  data-testid="gem-attach-strategy"
+                  checked={attachStrategy}
+                  onChange={(event) => setAttachStrategy(event.target.checked)}
+                  className="h-4 w-4 shrink-0 rounded border-slate-300 accent-indigo-600"
+                />
+                צרף פרומפט אסטרטגיה ל-XMI (<bdi dir="ltr">ymd_mentor_strategy_v1</bdi>)
+              </label>
               <button
                 type="button"
                 data-testid="gem-open-copy-transcript"

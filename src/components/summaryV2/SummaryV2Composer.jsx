@@ -3,7 +3,7 @@
 // Nothing here sends a request to an AI provider: the user runs the prompt in their own Gemini GEM.
 import { useRef, useState } from "react";
 import { toast } from "sonner";
-import { buildSummaryV2Prompt } from "@/lib/summaryV2/prompt";
+import { buildSummaryV2Prompt, withSummaryV2SkillPrefix } from "@/lib/summaryV2/prompt";
 import { normalizeSummaryV2, SUMMARY_DOMAIN_LABELS, SUMMARY_DOMAINS } from "@/lib/summaryV2/schema";
 
 const BUTTON_BASE = "inline-flex items-center justify-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-50";
@@ -42,7 +42,7 @@ export function SummaryV2Composer({
   const handleCopyPrompt = async () => {
     const { prompt, hasTimestamps } = buildSummaryV2Prompt({ video, videoId, domain, segments, transcriptText });
     try {
-      await navigator.clipboard.writeText(prompt);
+      await navigator.clipboard.writeText(withSummaryV2SkillPrefix(prompt));
       toast.success(hasTimestamps
         ? "הפרומפט והתמלול (עם סימוני זמן) הועתקו — הדבק ב-Gemini"
         : "הפרומפט והתמלול הועתקו — בלי סימוני זמן, ולכן בלי קישורים לרגעים בסרטון");
