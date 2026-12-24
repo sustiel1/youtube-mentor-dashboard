@@ -9,7 +9,7 @@ import path from 'node:path';
 import { buildRuleCard, extractRuleCandidates } from '../src/lib/brain/ruleModel.js';
 import { buildYmdExport, validateYmdExport, YMD_EXPORT_ITEM_TYPES, YMD_EXPORT_SCHEMA_VERSION } from '../src/lib/export/ymdExport.js';
 import {
-  buildXmiDailyBrief, selectMacroSummariesForDate, validateXmiDailyBrief, XMI_BRIEF_SCHEMA, XMI_LIMITS,
+  buildXmiDailyBrief, selectMacroSummariesForDate, validateXmiDailyBrief, XMI_BRIEF_SCHEMA, XMI_EXPORT_SESSION, XMI_LIMITS, XMI_SESSIONS,
 } from '../src/lib/export/xmiDailyBrief.js';
 import {
   addObservationToJournal, applyJournalPatch, buildObservation, migrateWorkspaceDayToV2, setSetupStatus,
@@ -135,6 +135,7 @@ await check('xmi_daily_brief_v1: the brief built from the journal has the exact 
   assert.deepEqual(result.brief, {
     schema: XMI_BRIEF_SCHEMA,
     date: '2026-11-28',
+    session: 'eod',
     regime: 'Risk-On',
     bottomLine: 'יום חיובי: NVDA לפני פריצה, מחכים לסגירה מעל 135.',
     macro: [{ metric: 'CPI', implication: 'לחץ על מניות צמיחה', tone: 'bearish', raw: true, value: '3.1%' }],
@@ -193,6 +194,11 @@ await check('xmi_daily_brief_v1 validator is strict: anything XMI would skip, cl
   assert.equal(broken((copy) => { copy.date = '28.11.2026'; }), false);
   assert.equal(broken((copy) => { copy.date = '2026-02-30'; }), false);
   assert.equal(broken((copy) => { copy.regime = 'risk-on'; }), false);
+  // An export without a session would be read by XMI as "premarket" and replace the morning brief.
+  assert.equal(broken((copy) => { delete copy.session; }), false, 'missing session');
+  assert.equal(broken((copy) => { copy.session = 'EOD'; }), false, 'session is case-sensitive, like XMI');
+  assert.equal(broken((copy) => { copy.session = 'afternoon'; }), false, 'unknown session');
+  for (const session of ['premarket', 'intraday', 'eod']) assert.equal(broken((copy) => { copy.session = session; }), true, `session ${session}`);
   assert.equal(broken((copy) => { copy.bottomLine = 'x'.repeat(XMI_LIMITS.bottomLine + 1); }), false);
   assert.equal(broken((copy) => { copy.source = 'youtube'; }), false, 'unknown top-level field');
   assert.equal(broken((copy) => { copy.technicals[0].ticker = 'nvda'; }), false, 'lowercase ticker');
@@ -217,6 +223,8 @@ await check('xmi_daily_brief_v1: the exported brief passes the real XMI validato
   if (!existsSync(xmiValidator)) { console.log('    (skipped: x-market-intelligence is not checked out next to this repo)'); return; }
   const xmi = await import(pathToFileURL(xmiValidator).href);
   assert.equal(xmi.BRIEF_SCHEMA, XMI_BRIEF_SCHEMA);
+  assert.deepEqual([...xmi.SESSIONS], [...XMI_SESSIONS], 'the copied session list is still the one of XMI');
+  assert.equal(xmi.SESSIONS.includes(XMI_EXPORT_SESSION), true);
   assert.deepEqual(xmi.LIMITS, { ...XMI_LIMITS }, 'the copied limits are still the limits of XMI');
   for (const journal of [JOURNAL, journalWith(LEVEL), journalWith()]) {
     const { brief } = buildBrief(journal);
@@ -225,6 +233,9 @@ await check('xmi_daily_brief_v1: the exported brief passes the real XMI validato
     assert.deepEqual(result.warnings, [], 'XMI accepts the brief without skipping or clipping anything');
     for (const kind of ['macro', 'catalysts', 'technicals', 'smartMoney']) assert.equal(result.brief[kind].length, brief[kind].length, `${kind}: no row was dropped`);
     assert.deepEqual(result.brief.tomorrowPlan, brief.tomorrowPlan);
+    // XMI stores the brief under the session we wrote — never the "premarket" default.
+    assert.equal(result.brief.session, 'eod');
+    assert.notEqual(result.brief.session, xmi.DEFAULT_SESSION, 'the export must not land on the morning brief');
   }
   console.log('    (ran against the real XMI validator)');
 });

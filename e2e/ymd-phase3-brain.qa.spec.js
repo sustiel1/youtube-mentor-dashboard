@@ -303,6 +303,7 @@ test('phase 3: GEM paste of ymd_summary_v2, add to journal, Brain inbox actions,
     expect(brief.json).toEqual({
       schema: 'xmi_daily_brief_v1',
       date: todayIL(),
+      session: 'eod',
       regime: 'Risk-On',
       bottomLine: 'יום חיובי: NVDA לפני פריצה, מחכים לסגירה מעל 135.',
       macro: [{ metric: 'CPI', implication: 'לחץ על מניות צמיחה', tone: 'bearish', raw: true, value: '3.1%' }],

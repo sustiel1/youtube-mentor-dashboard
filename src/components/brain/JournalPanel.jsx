@@ -254,6 +254,9 @@ export function JournalPanel({ ruleCards }) {
         <p className="text-xs text-slate-500 dark:text-zinc-400">
           האפליקציה אינה שולחת דבר ל-XMI: מעתיקים או מורידים את ה-JSON ומדביקים אותו שם ידנית.
         </p>
+        <div role="note" data-testid="export-xmi-overwrite-warning" className="rounded-md border border-amber-400 bg-amber-50 px-3 py-2 text-xs font-bold text-amber-900 dark:border-amber-500/60 dark:bg-amber-500/10 dark:text-amber-200">
+          ℹ️ הסיכום מיוצא ל-XMI כסיכום סוף יום (<bdi dir="ltr">session: eod</bdi>), ולכן סיכום הבוקר (premarket) של אותו תאריך נשאר כמות שהוא. ייבוא חוזר של סיכום סוף יום באותו תאריך מחליף את הקודם.
+        </div>
         {isDirty && <p role="status" className="text-xs font-semibold text-amber-700 dark:text-amber-400">יש שינויים שלא נשמרו — שמור את היומן לפני הייצוא.</p>}
         <div className="flex flex-wrap items-center gap-2">
           <span className="text-xs font-semibold text-slate-700 dark:text-zinc-200">סיכום יום ל-XMI <span dir="ltr" className="font-mono">xmi_daily_brief_v1</span></span>

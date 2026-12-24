@@ -12,10 +12,15 @@ export const XMI_REGIMES = Object.freeze(['Risk-On', 'Risk-Off', 'Mixed']);
 export const XMI_TONES = Object.freeze(['bullish', 'bearish', 'caution']);
 export const XMI_DIRECTIONS = Object.freeze(['bullish', 'bearish', 'neutral']);
 export const XMI_LIMITS = Object.freeze({ bottomLine: 400, text: 600, short: 120, rows: 30, plan: 15, focus: 5 });
+// XMI keeps one brief per date AND session. A brief without `session` is read as "premarket" and
+// replaces that day's morning brief, so every export from this app states its session explicitly:
+// the journal is the end-of-day review (it carries tomorrow's plan), hence "eod".
+export const XMI_SESSIONS = Object.freeze(['premarket', 'intraday', 'eod']);
+export const XMI_EXPORT_SESSION = 'eod';
 export const XMI_TICKER_RE = /^[A-Z0-9.\-_^=]{1,12}$/;
 
 const REGIME_TONE = Object.freeze({ 'Risk-On': 'bullish', 'Risk-Off': 'bearish', Mixed: 'caution' });
-const TOP_LEVEL_KEYS = Object.freeze(['schema', 'date', 'regime', 'bottomLine', 'macro', 'catalysts', 'technicals', 'smartMoney', 'tomorrowPlan']);
+const TOP_LEVEL_KEYS = Object.freeze(['schema', 'date', 'session', 'regime', 'bottomLine', 'macro', 'catalysts', 'technicals', 'smartMoney', 'tomorrowPlan']);
 
 // Per row kind: [field, required, type]. type: short / text (length limit), tone / dir (enum), ticker.
 const ROW_SPECS = Object.freeze({
@@ -47,6 +52,8 @@ export function validateXmiDailyBrief(brief) {
   }
   if (brief.schema !== XMI_BRIEF_SCHEMA) errors.push(`schema חייב להיות "${XMI_BRIEF_SCHEMA}"`);
   if (!isValidDate(brief.date)) errors.push('date חייב להיות תאריך תקין בפורמט YYYY-MM-DD');
+  // Required here (XMI itself defaults a missing one to "premarket", which would replace the morning brief).
+  if (!XMI_SESSIONS.includes(brief.session)) errors.push(`session חייב להיות ${XMI_SESSIONS.join(' / ')}`);
   if (!XMI_REGIMES.includes(brief.regime)) errors.push(`regime חייב להיות ${XMI_REGIMES.join(' / ')}`);
   if (typeof brief.bottomLine !== 'string' || !brief.bottomLine.trim()) errors.push('חסרה שורה תחתונה (bottomLine)');
   else if (brief.bottomLine.trim().length > XMI_LIMITS.bottomLine) errors.push(`bottomLine ארוך מ-${XMI_LIMITS.bottomLine} תווים`);
@@ -212,6 +219,7 @@ export function buildXmiDailyBrief({ dateKeyIL, journal, macroSummaries = [], no
   const brief = {
     schema: XMI_BRIEF_SCHEMA,
     date: dateKeyIL,
+    session: XMI_EXPORT_SESSION,
     regime: journal.regime,
     bottomLine,
     macro: buildMacroRows(macroSummaries),
